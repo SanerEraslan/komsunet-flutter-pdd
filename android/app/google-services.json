@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "877910929292",
+    "project_id": "komsunet-c6765",
+    "storage_bucket": "komsunet-c6765.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:877910929292:android:a2e5f5c35e1741b35530a9",
+        "android_client_info": {
+          "package_name": "com.komsunet.komsunet"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCXR9DgPBgy2bKB8-hULOK8fc37xHrtx9E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

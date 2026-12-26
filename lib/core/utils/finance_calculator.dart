@@ -1,0 +1,149 @@
+// P-3.2 – Gelir, gider, net bakiye ve aidat bazlı ödeme/yeniden bildirim hesaplamaları
+import '../../models/dues_definition_model.dart';
+import '../../models/expense_model.dart';
+import '../../models/payment_model.dart';
+
+class FinanceCalculator {
+  FinanceCalculator._();
+
+  static double totalIncome(List<PaymentModel> payments) {
+    return payments
+        .where((p) => p.isApproved)
+        .fold<double>(0.0, (sum, p) => sum + p.amount);
+  }
+
+  static double totalExpense(List<ExpenseModel> expenses) {
+    return expenses.fold<double>(0.0, (sum, e) => sum + e.amount);
+  }
+
+  static double netBalance(
+    List<PaymentModel> payments,
+    List<ExpenseModel> expenses,
+  ) {
+    return totalIncome(payments) - totalExpense(expenses);
+  }
+
+  static double remainingDebt(
+    List<DuesDefinitionModel> dues,
+    List<PaymentModel> apartmentPayments,
+  ) {
+    final totalDues = dues.fold<double>(0.0, (sum, d) => sum + d.amount);
+    final totalPaid = totalIncome(apartmentPayments);
+    final remaining = totalDues - totalPaid;
+    return remaining > 0 ? remaining : 0.0;
+  }
+
+  static List<PaymentModel> _paymentsForDues(
+    List<PaymentModel> payments,
+    String duesId, {
+    String? apartmentId,
+  }) {
+    return payments.where((p) {
+      if (p.duesId != duesId) return false;
+      if (apartmentId != null && apartmentId.isNotEmpty) {
+        return p.apartmentId == apartmentId;
+      }
+      return true;
+    }).toList();
+  }
+
+  static double paidAmountForDues(
+    List<PaymentModel> payments,
+    String duesId, {
+    String? apartmentId,
+  }) {
+    return totalIncome(
+      _paymentsForDues(payments, duesId, apartmentId: apartmentId),
+    );
+  }
+
+  static double remainingForDues(
+    DuesDefinitionModel dues,
+    List<PaymentModel> payments, {
+    String? apartmentId,
+  }) {
+    final paid = paidAmountForDues(
+      payments,
+      dues.id,
+      apartmentId: apartmentId,
+    );
+    final remaining = dues.amount - paid;
+    return remaining > 0 ? remaining : 0.0;
+  }
+
+  static bool hasPendingPaymentForDues(
+    List<PaymentModel> payments,
+    String duesId, {
+    String? apartmentId,
+  }) {
+    return _paymentsForDues(
+      payments,
+      duesId,
+      apartmentId: apartmentId,
+    ).any((p) => p.isPending);
+  }
+
+  static PaymentModel? latestPaymentForDues(
+    List<PaymentModel> payments,
+    String duesId, {
+    String? apartmentId,
+  }) {
+    final filtered = _paymentsForDues(
+      payments,
+      duesId,
+      apartmentId: apartmentId,
+    );
+    if (filtered.isEmpty) return null;
+    filtered.sort((a, b) {
+      final timeCompare = b.paidAt.compareTo(a.paidAt);
+      if (timeCompare != 0) return timeCompare;
+      return b.id.compareTo(a.id);
+    });
+    return filtered.first;
+  }
+
+  static bool canSubmitPaymentForDues(
+    DuesDefinitionModel dues,
+    List<PaymentModel> payments, {
+    String? apartmentId,
+  }) {
+    final remaining = remainingForDues(
+      dues,
+      payments,
+      apartmentId: apartmentId,
+    );
+    if (remaining <= 0) return false;
+    return !hasPendingPaymentForDues(
+      payments,
+      dues.id,
+      apartmentId: apartmentId,
+    );
+  }
+
+  static String duesStatus(
+    DuesDefinitionModel dues,
+    List<PaymentModel> payments, {
+    String? apartmentId,
+  }) {
+    final remaining = remainingForDues(
+      dues,
+      payments,
+      apartmentId: apartmentId,
+    );
+    if (dues.amount > 0 && remaining <= 0) return 'approved';
+    if (hasPendingPaymentForDues(
+      payments,
+      dues.id,
+      apartmentId: apartmentId,
+    )) {
+      return 'pending';
+    }
+    final latest = latestPaymentForDues(
+      payments,
+      dues.id,
+      apartmentId: apartmentId,
+    );
+    if (latest != null && latest.isRejected) return 'rejected';
+    return 'unpaid';
+  }
+}

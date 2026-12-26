@@ -1,0 +1,120 @@
+import 'package:flutter/material.dart';
+
+import '../../models/user_model.dart';
+import '../../providers/app_scope.dart';
+import '../../widgets/confirm_dialog.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/status_chip.dart';
+
+class UserApprovalScreen extends StatelessWidget {
+  const UserApprovalScreen({super.key});
+
+  Future<void> _updateApproval(
+    BuildContext context,
+    UserModel user, {
+    required bool approved,
+  }) async {
+    try {
+      await AppScope.read(context)
+          .adminRepository
+          .approveUser(user.id, approved: approved);
+      if (context.mounted) {
+        showMessage(
+          context,
+          approved
+              ? '${user.fullName} onaylandı.'
+              : '${user.fullName} onayı kaldırıldı.',
+        );
+      }
+    } catch (e) {
+      if (context.mounted) showMessage(context, e.toString(), isError: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = AppScope.of(context);
+    final users = appState.adminRepository.users;
+    final pendingUsers = users.where((u) => !u.isApproved).toList();
+    final approvedUsers = users.where((u) => u.isApproved).toList();
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Üye Yönetimi ve Onaylar'),
+          bottom: TabBar(
+            tabs: [
+              Tab(text: 'Onay Bekleyen (${pendingUsers.length})'),
+              Tab(text: 'Onaylı (${approvedUsers.length})'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            _buildUserList(context, pendingUsers, isPending: true),
+            _buildUserList(context, approvedUsers, isPending: false),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUserList(
+    BuildContext context,
+    List<UserModel> list, {
+    required bool isPending,
+  }) {
+    if (list.isEmpty) {
+      return EmptyState(
+        icon: isPending ? Icons.how_to_reg_outlined : Icons.people_outline,
+        message: isPending
+            ? 'Onay bekleyen kullanıcı bulunmuyor.'
+            : 'Henüz onaylı kullanıcı bulunmuyor.',
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: list.length,
+      itemBuilder: (context, index) {
+        final user = list[index];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: ListTile(
+            contentPadding: const EdgeInsets.all(16),
+            title: Text(
+              user.fullName,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 4),
+                Text(user.email),
+                if (user.phone.isNotEmpty) Text(user.phone),
+                const SizedBox(height: 6),
+                StatusChip(
+                  label: user.roleId.toUpperCase(),
+                  color: Colors.indigo,
+                ),
+              ],
+            ),
+            trailing: isPending
+                ? FilledButton.icon(
+                    onPressed: () =>
+                        _updateApproval(context, user, approved: true),
+                    icon: const Icon(Icons.check, size: 18),
+                    label: const Text('Onayla'),
+                  )
+                : OutlinedButton(
+                    onPressed: () =>
+                        _updateApproval(context, user, approved: false),
+                    child: const Text('Askıya Al'),
+                  ),
+          ),
+        );
+      },
+    );
+  }
+}

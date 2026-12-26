@@ -1,0 +1,30 @@
+{
+    "flutter": {
+        "platforms": {
+            "android": {
+                "default": {
+                    "projectId": "komsunet-c6765",
+                    "appId": "1:877910929292:android:a2e5f5c35e1741b35530a9",
+                    "fileOutput": "android/app/google-services.json"
+                }
+            },
+            "dart": {
+                "lib/firebase_options.dart": {
+                    "projectId": "komsunet-c6765",
+                    "configurations": {
+                        "android": "1:877910929292:android:a2e5f5c35e1741b35530a9",
+                        "ios": "1:877910929292:ios:f4fdcb5e2a9036075530a9",
+                        "web": "1:877910929292:web:8de5570f65deed2f5530a9",
+                        "windows": "1:877910929292:web:0dcb402482e2250f5530a9"
+                    }
+                }
+            }
+        }
+    },
+    "firestore": {
+        "rules": "firestore.rules"
+    },
+    "storage": {
+        "rules": "storage.rules"
+    }
+}
