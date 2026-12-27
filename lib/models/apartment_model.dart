@@ -33,7 +33,11 @@ class ApartmentModel {
       floor: (map['floor'] as num?)?.toInt() ?? 0,
       ownerId: map['ownerId'] as String?,
       tenantId: map['tenantId'] as String?,
-      licensePlates: List<String>.from(map['licensePlates'] as List? ?? const []),
+      licensePlates: (map['licensePlates'] as List? ?? const [])
+          .whereType<String>()
+          .map((p) => p.trim())
+          .where((p) => p.isNotEmpty)
+          .toList(),
       createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
   }

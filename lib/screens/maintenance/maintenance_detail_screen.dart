@@ -138,8 +138,10 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
       _logsError = null;
     });
     try {
-      final logs =
-          await appState.maintenanceRepository.fetchLogs(_localRequest.id);
+      final logs = await appState.maintenanceRepository.fetchLogs(
+        _localRequest.id,
+        siteId: _localRequest.siteId,
+      );
       logs.sort((a, b) => b.createdAt.compareTo(a.createdAt));
       if (mounted) setState(() => _logs = logs);
     } catch (e) {
@@ -158,16 +160,24 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
     try {
       final futures = <Future<void>>[_loadLogs()];
       if (user != null && user.siteId.isNotEmpty) {
+        if (appState.adminRepository.blocks.isEmpty) {
+          futures.add(
+            appState.adminRepository
+                .loadBlocks(user.siteId)
+                .catchError((_) {}),
+          );
+        }
         final hasApartment =
             user.apartmentId != null && user.apartmentId!.isNotEmpty;
+        final isWorker = authRepo.isStaff || authRepo.isGuard;
         if (authRepo.isAdmin ||
-            authRepo.isStaff ||
+            isWorker ||
             (authRepo.isResident && hasApartment)) {
           futures.add(
             appState.maintenanceRepository.loadRequests(
               user.siteId,
               apartmentId: authRepo.isResident ? user.apartmentId : null,
-              assignedTo: authRepo.isStaff ? user.id : null,
+              assignedTo: isWorker ? user.id : null,
             ),
           );
         }
@@ -188,34 +198,38 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
 
   Future<void> _showAssignStaffDialog(MaintenanceRequestModel request) async {
     final appState = AppScope.read(context);
-    var staffList = appState.adminRepository.users
-        .where((u) => u.roleId == 'staff' && u.isActive && u.isApproved)
-        .toList();
-
-    if (staffList.isEmpty && appState.authRepository.isAdmin) {
+    if (appState.authRepository.isAdmin) {
       try {
         await appState.adminRepository.loadUsers(request.siteId);
         if (!mounted) return;
-        staffList = appState.adminRepository.users
-            .where((u) => u.roleId == 'staff' && u.isActive && u.isApproved)
-            .toList();
       } catch (e) {
-        if (mounted) {
-          showMessage(
-            context,
-            'Personel listesi alınamadı: ${_formatError(e)}',
-            isError: true,
-          );
+        if (appState.adminRepository.users.isEmpty) {
+          if (mounted) {
+            showMessage(
+              context,
+              'Görevli listesi alınamadı: ${_formatError(e)}',
+              isError: true,
+            );
+          }
+          return;
         }
-        return;
       }
     }
+
+    final staffList = appState.adminRepository.users
+        .where(
+          (u) =>
+              (u.roleId == 'staff' || u.roleId == 'guard') &&
+              u.isActive &&
+              u.isApproved,
+        )
+        .toList();
 
     if (staffList.isEmpty) {
       if (mounted) {
         showMessage(
           context,
-          'Atanabilecek aktif ve onaylı teknik personel bulunamadı.',
+          'Atanabilecek aktif ve onaylı teknik personel veya güvenlik görevlisi bulunamadı.',
           isError: true,
         );
       }
@@ -242,7 +256,7 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
           updatedAt: DateTime.now(),
         );
       });
-      showMessage(context, 'Personel ataması yapıldı.');
+      showMessage(context, 'Görevli ataması yapıldı.');
       await _loadLogs();
     }
   }
@@ -343,7 +357,8 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
     final isClosed =
         request.status == 'resolved' || request.status == 'cancelled';
     final isAssignedStaff =
-        authRepo.isStaff && request.assignedTo == currentUserId;
+        (authRepo.isStaff || authRepo.isGuard) &&
+            request.assignedTo == currentUserId;
     final canUpdate = authRepo.isAdmin || (isAssignedStaff && !isClosed);
 
     final apartment = _findApartment(
@@ -430,11 +445,25 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
                     ),
                     const SizedBox(height: 10),
                     if (apartment != null)
-                      Text(
-                        'Daire: No ${apartment.doorNumber} • Kat ${apartment.floor}',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                      Builder(
+                        builder: (_) {
+                          var blockLabel = '';
+                          for (final b in appState.adminRepository.blocks) {
+                            if (b.id == apartment.blockId) {
+                              blockLabel = b.name.trim();
+                              break;
+                            }
+                          }
+                          final aptText = blockLabel.isNotEmpty
+                              ? 'Daire: $blockLabel • No ${apartment.doorNumber} • Kat ${apartment.floor}'
+                              : 'Daire: No ${apartment.doorNumber} • Kat ${apartment.floor}';
+                          return Text(
+                            aptText,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          );
+                        },
                       ),
                     if (reporter != null && !authRepo.isResident)
                       Text(
@@ -448,16 +477,16 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
                         request.assignedTo!.isNotEmpty)
                       Text(
                         assignedStaff != null
-                            ? 'Atanan Personel: ${assignedStaff.fullName}'
+                            ? 'Atanan ${assignedStaff.roleId == 'guard' ? 'Güvenlik' : 'Personel'}: ${assignedStaff.fullName}'
                                 '${assignedStaff.phone.trim().isNotEmpty ? ' (${assignedStaff.phone.trim()})' : ''}'
-                            : 'Durum: Teknik personel atandı',
+                            : 'Durum: Görevli atandı',
                         style: textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
                       )
                     else if (authRepo.isAdmin)
                       Text(
-                        'Atanan Personel: Henüz atanmadı',
+                        'Atanan Görevli: Henüz atanmadı',
                         style: textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -639,9 +668,12 @@ class _AssignStaffDialogState extends State<_AssignStaffDialog> {
     try {
       await appState.maintenanceRepository.assignStaff(
         requestId: widget.request.id,
+        siteId: widget.request.siteId,
         staffId: _selectedStaffId,
         actorId: actorId,
         previousStatus: previousStatus,
+        assigneeRole: assignedStaff?.roleId,
+        assigneeName: assignedStaff?.fullName,
       );
 
       await appState.notificationRepository.notifyUserSafe(
@@ -661,12 +693,15 @@ class _AssignStaffDialogState extends State<_AssignStaffDialog> {
         final staffName = assignedStaff?.fullName.trim().isNotEmpty == true
             ? ' (${assignedStaff!.fullName.trim()})'
             : '';
+        final roleText = assignedStaff?.roleId == 'guard'
+            ? 'güvenlik görevlisine'
+            : 'teknik personele';
         await appState.notificationRepository.notifyUserSafe(
           siteId: widget.request.siteId,
           userId: widget.request.createdBy,
-          title: 'Arıza Talebinize Personel Atandı',
+          title: 'Arıza Talebinize Görevli Atandı',
           body: _MaintenanceDetailScreenState._clipText(
-            '${widget.request.title} talebiniz teknik personele$staffName atandı.',
+            '${widget.request.title} talebiniz $roleText$staffName atandı.',
           ),
           type: 'maintenance',
         );
@@ -687,7 +722,7 @@ class _AssignStaffDialogState extends State<_AssignStaffDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Teknik Personel Ata'),
+      title: const Text('Görevli Ata (Personel / Güvenlik)'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -842,6 +877,7 @@ class _StatusUpdateDialogState extends State<_StatusUpdateDialog> {
     try {
       await appState.maintenanceRepository.updateStatus(
         requestId: widget.request.id,
+        siteId: widget.request.siteId,
         newStatus: _selectedStatus,
         actorId: actorId,
         note: noteText,

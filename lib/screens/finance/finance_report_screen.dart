@@ -181,6 +181,7 @@ class _FinanceReportScreenState extends State<FinanceReportScreen> {
       ),
       floatingActionButton: isAdmin
           ? FloatingActionButton.extended(
+              heroTag: 'add_expense_fab',
               key: const Key('add_expense_fab'),
               onPressed: _showAddExpenseDialog,
               icon: const Icon(Icons.add),

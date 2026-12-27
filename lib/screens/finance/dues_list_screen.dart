@@ -25,6 +25,7 @@ class DuesListScreen extends StatefulWidget {
 }
 
 class _DuesListScreenState extends State<DuesListScreen> {
+  static const double _amountEpsilon = 0.009;
   String _selectedFilter = 'all';
   bool _isRefreshing = false;
 
@@ -61,11 +62,12 @@ class _DuesListScreenState extends State<DuesListScreen> {
     if (authRepo.isResident && !hasApartment) return;
 
     final repo = appState.financeRepository;
-    if (!force &&
-        (repo.isLoading ||
-            repo.dues.isNotEmpty ||
-            repo.payments.isNotEmpty ||
-            repo.expenses.isNotEmpty)) {
+    final hasCachedFinance = repo.dues.isNotEmpty ||
+        repo.payments.isNotEmpty ||
+        repo.expenses.isNotEmpty;
+    final needsAdminApartments =
+        authRepo.isAdmin && appState.adminRepository.apartments.isEmpty;
+    if (!force && !needsAdminApartments && (repo.isLoading || hasCachedFinance)) {
       return;
     }
 
@@ -73,8 +75,9 @@ class _DuesListScreenState extends State<DuesListScreen> {
     final apartmentFilter = authRepo.isResident ? user.apartmentId : null;
     try {
       await Future.wait([
-        repo.loadAll(user.siteId, apartmentId: apartmentFilter),
-        if (authRepo.isAdmin)
+        if (force || (!repo.isLoading && !hasCachedFinance))
+          repo.loadAll(user.siteId, apartmentId: apartmentFilter),
+        if (authRepo.isAdmin && (force || needsAdminApartments))
           appState.adminRepository.loadApartments(user.siteId),
       ]);
     } catch (e) {
@@ -278,6 +281,7 @@ class _DuesListScreenState extends State<DuesListScreen> {
       ),
       floatingActionButton: isAdmin
           ? FloatingActionButton.extended(
+              heroTag: 'create_dues_fab',
               key: const Key('create_dues_fab'),
               onPressed: _showCreateDuesDialog,
               icon: const Icon(Icons.add),
@@ -490,13 +494,16 @@ class _DuesListScreenState extends State<DuesListScreen> {
     final overdueCount = sortedDues.where((d) {
       final remaining = financeRepo.remainingForDues(d, apartmentId);
       final status = financeRepo.duesStatus(d, apartmentId);
-      return remaining > 0 && status != 'pending' && _isOverdue(d.dueDate);
+      return remaining > _amountEpsilon &&
+          status != 'pending' &&
+          _isOverdue(d.dueDate);
     }).length;
 
-    final containerColor = totalDebt > 0
+    final hasDebt = totalDebt > _amountEpsilon;
+    final containerColor = hasDebt
         ? colorScheme.errorContainer
         : colorScheme.primaryContainer;
-    final foregroundColor = totalDebt > 0
+    final foregroundColor = hasDebt
         ? colorScheme.onErrorContainer
         : colorScheme.onPrimaryContainer;
 
@@ -538,7 +545,7 @@ class _DuesListScreenState extends State<DuesListScreen> {
                     color: foregroundColor,
                   ),
                 )
-              else if (totalDebt <= 0)
+              else if (totalDebt <= _amountEpsilon)
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -584,11 +591,18 @@ class _DuesListScreenState extends State<DuesListScreen> {
       if (p.isApproved) collectedAmount += p.amount;
     }
 
+    var cappedCollected = 0.0;
     var fullyPaidApartments = 0;
     final totalApartments = apartments.length;
     if (totalApartments > 0 && dues.amount > 0) {
       for (final apt in apartments) {
-        if (financeRepo.remainingForDues(dues, apt.id) <= 0.009) {
+        final paidForApt = FinanceCalculator.paidAmountForDues(
+          duesPayments,
+          dues.id,
+          apartmentId: apt.id,
+        );
+        cappedCollected += paidForApt.clamp(0.0, dues.amount).toDouble();
+        if (financeRepo.remainingForDues(dues, apt.id) <= _amountEpsilon) {
           fullyPaidApartments++;
         }
       }
@@ -596,7 +610,7 @@ class _DuesListScreenState extends State<DuesListScreen> {
 
     final expectedTotal = totalApartments > 0 ? dues.amount * totalApartments : 0.0;
     final collectionRatio = expectedTotal > 0
-        ? (collectedAmount / expectedTotal).clamp(0.0, 1.0)
+        ? (cappedCollected / expectedTotal).clamp(0.0, 1.0)
         : 0.0;
     final periodLabel =
         '${dues.periodMonth.toString().padLeft(2, '0')}/${dues.periodYear}';
@@ -753,7 +767,9 @@ class _DuesListScreenState extends State<DuesListScreen> {
             )
             .length
         : 0;
-    final overdue = remaining > 0 && status != 'pending' && _isOverdue(dues.dueDate);
+    final overdue = remaining > _amountEpsilon &&
+        status != 'pending' &&
+        _isOverdue(dues.dueDate);
     final periodLabel =
         '${dues.periodMonth.toString().padLeft(2, '0')}/${dues.periodYear}';
 
@@ -823,7 +839,7 @@ class _DuesListScreenState extends State<DuesListScreen> {
               '${overdue ? ' (Süresi geçti)' : ''}',
               style: overdue ? TextStyle(color: colorScheme.error) : null,
             ),
-            if (paidAmount > 0 && remaining > 0) ...[
+            if (paidAmount > _amountEpsilon && remaining > _amountEpsilon) ...[
               const SizedBox(height: 6),
               Text(
                 'Ödenen: ${DateFormatter.formatCurrency(paidAmount)} • Kalan: ${DateFormatter.formatCurrency(remaining)}',
@@ -924,7 +940,7 @@ class _DuesListScreenState extends State<DuesListScreen> {
                 ),
               ),
             ],
-            if (!hasApartment && remaining > 0) ...[
+            if (!hasApartment && remaining > _amountEpsilon) ...[
               const SizedBox(height: 8),
               Text(
                 'Hesabınıza atanmış bir daire bulunmadığı için ödeme bildirimi yapamazsınız.',

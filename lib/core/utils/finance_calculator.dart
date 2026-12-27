@@ -6,31 +6,46 @@ import '../../models/payment_model.dart';
 class FinanceCalculator {
   FinanceCalculator._();
 
+  static int _toKurus(double value) {
+    if (!value.isFinite) return 0;
+    return (value * 100).round();
+  }
+
+  static double _fromKurus(int kurus) => kurus == 0 ? 0.0 : kurus / 100.0;
+
   static double totalIncome(List<PaymentModel> payments) {
-    return payments
-        .where((p) => p.isApproved)
-        .fold<double>(0.0, (sum, p) => sum + p.amount);
+    final kurus = payments
+        .where((p) => p.isApproved && p.amount.isFinite && p.amount > 0)
+        .fold<int>(0, (sum, p) => sum + _toKurus(p.amount));
+    return _fromKurus(kurus);
   }
 
   static double totalExpense(List<ExpenseModel> expenses) {
-    return expenses.fold<double>(0.0, (sum, e) => sum + e.amount);
+    final kurus = expenses
+        .where((e) => e.amount.isFinite && e.amount > 0)
+        .fold<int>(0, (sum, e) => sum + _toKurus(e.amount));
+    return _fromKurus(kurus);
   }
 
   static double netBalance(
     List<PaymentModel> payments,
     List<ExpenseModel> expenses,
   ) {
-    return totalIncome(payments) - totalExpense(expenses);
+    return _fromKurus(
+      _toKurus(totalIncome(payments)) - _toKurus(totalExpense(expenses)),
+    );
   }
 
   static double remainingDebt(
     List<DuesDefinitionModel> dues,
     List<PaymentModel> apartmentPayments,
   ) {
-    final totalDues = dues.fold<double>(0.0, (sum, d) => sum + d.amount);
-    final totalPaid = totalIncome(apartmentPayments);
-    final remaining = totalDues - totalPaid;
-    return remaining > 0 ? remaining : 0.0;
+    final totalDuesKurus = dues
+        .where((d) => d.amount.isFinite && d.amount > 0)
+        .fold<int>(0, (sum, d) => sum + _toKurus(d.amount));
+    final totalPaidKurus = _toKurus(totalIncome(apartmentPayments));
+    final remainingKurus = totalDuesKurus - totalPaidKurus;
+    return remainingKurus > 0 ? _fromKurus(remainingKurus) : 0.0;
   }
 
   static List<PaymentModel> _paymentsForDues(
@@ -67,8 +82,8 @@ class FinanceCalculator {
       dues.id,
       apartmentId: apartmentId,
     );
-    final remaining = dues.amount - paid;
-    return remaining > 0 ? remaining : 0.0;
+    final remainingKurus = _toKurus(dues.amount) - _toKurus(paid);
+    return remainingKurus > 0 ? _fromKurus(remainingKurus) : 0.0;
   }
 
   static bool hasPendingPaymentForDues(

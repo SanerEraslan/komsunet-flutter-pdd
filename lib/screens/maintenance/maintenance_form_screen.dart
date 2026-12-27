@@ -69,9 +69,15 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
       final user = appState.authRepository.currentUser;
       if (user != null &&
           appState.authRepository.isAdmin &&
-          appState.adminRepository.apartments.isEmpty &&
           user.siteId.isNotEmpty) {
-        appState.adminRepository.loadApartments(user.siteId).catchError((_) {});
+        if (appState.adminRepository.blocks.isEmpty) {
+          appState.adminRepository.loadBlocks(user.siteId).catchError((_) {});
+        }
+        if (appState.adminRepository.apartments.isEmpty) {
+          appState.adminRepository
+              .loadApartments(user.siteId)
+              .catchError((_) {});
+        }
       }
     });
   }
@@ -107,9 +113,16 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
     return '${text.substring(0, maxLength)}...';
   }
 
-  List<ApartmentModel> _sortedApartments(List<ApartmentModel> apartments) {
+  List<ApartmentModel> _sortedApartments(
+    List<ApartmentModel> apartments, [
+    Map<String, String> blockNames = const {},
+  ]) {
     final list = List<ApartmentModel>.from(apartments);
     list.sort((a, b) {
+      final blockA = (blockNames[a.blockId] ?? '').toLowerCase();
+      final blockB = (blockNames[b.blockId] ?? '').toLowerCase();
+      final blockCmp = blockA.compareTo(blockB);
+      if (blockCmp != 0) return blockCmp;
       final numA = int.tryParse(a.doorNumber.replaceAll(RegExp(r'\D'), ''));
       final numB = int.tryParse(b.doorNumber.replaceAll(RegExp(r'\D'), ''));
       if (numA != null && numB != null && numA != numB) {
@@ -135,13 +148,20 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
     var skippedTooLarge = 0;
     var skippedEmpty = 0;
     var skippedLimit = 0;
+    var skippedReadError = 0;
 
     for (final file in files) {
       if (added.length >= remaining) {
         skippedLimit++;
         continue;
       }
-      final bytes = await file.readAsBytes();
+      Uint8List bytes;
+      try {
+        bytes = await file.readAsBytes();
+      } catch (_) {
+        skippedReadError++;
+        continue;
+      }
       if (bytes.isEmpty) {
         skippedEmpty++;
         continue;
@@ -174,6 +194,9 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
     }
     if (skippedLimit > 0) {
       warnings.add('en fazla $_maxImages fotoğraf seçilebilir');
+    }
+    if (skippedReadError > 0) {
+      warnings.add('$skippedReadError dosya okunamadı');
     }
     if (warnings.isNotEmpty) {
       showMessage(context, '${warnings.join(', ')}.', isError: true);
@@ -269,6 +292,11 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
     final user = appState.authRepository.currentUser;
     if (user == null) return;
 
+    if (user.siteId.trim().isEmpty) {
+      showMessage(context, 'Hesabınıza bağlı site bilgisi eksik.', isError: true);
+      return;
+    }
+
     final isAdmin = appState.authRepository.isAdmin;
     if (!isAdmin && (user.apartmentId == null || user.apartmentId!.isEmpty)) {
       showMessage(
@@ -286,8 +314,9 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
           : 'Talep kaydediliyor...';
     });
 
+    final imageUrls = <String>[];
+    var firestoreSaved = false;
     try {
-      final imageUrls = <String>[];
       final uploadGroupId = '${user.id}_${DateTime.now().millisecondsSinceEpoch}';
       for (var i = 0; i < _selectedImages.length; i++) {
         if (mounted) {
@@ -303,6 +332,7 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
           bytes: item.bytes,
           fileName: item.fileName,
           index: i + 1,
+          uploadedBy: user.id,
         );
         imageUrls.add(url);
       }
@@ -332,6 +362,7 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
       );
 
       await appState.maintenanceRepository.createRequest(model);
+      firestoreSaved = true;
 
       if (!isAdmin) {
         final senderSuffix =
@@ -354,6 +385,11 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
         Navigator.of(context).pop();
       }
     } catch (e) {
+      if (!firestoreSaved && imageUrls.isNotEmpty) {
+        for (final url in imageUrls) {
+          await _storageService.deleteByUrlSafe(url);
+        }
+      }
       if (mounted) showMessage(context, _formatError(e), isError: true);
     } finally {
       if (mounted) {
@@ -369,7 +405,13 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
   Widget build(BuildContext context) {
     final appState = AppScope.of(context);
     final isAdmin = appState.authRepository.isAdmin;
-    final apartments = _sortedApartments(appState.adminRepository.apartments);
+    final blockNames = <String, String>{
+      for (final b in appState.adminRepository.blocks) b.id: b.name.trim(),
+    };
+    final apartments = _sortedApartments(
+      appState.adminRepository.apartments,
+      blockNames,
+    );
     final isBusy = _isSubmitting || _isPickingImage;
     final canAddMore = _selectedImages.length < _maxImages;
     final colorScheme = Theme.of(context).colorScheme;
@@ -391,7 +433,9 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
             children: [
               if (isAdmin) ...[
                 KeyedSubtree(
-                  key: ValueKey('apt_select_${apartments.length}'),
+                  key: ValueKey(
+                    'apt_select_${apartments.length}_${blockNames.length}',
+                  ),
                   child: DropdownButtonFormField<String>(
                     key: const Key('maintenance_apartment_dropdown'),
                     initialValue: effectiveApartmentValue,
@@ -404,14 +448,16 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
                         value: _commonAreaValue,
                         child: Text('Ortak Alan / Genel'),
                       ),
-                      ...apartments.map(
-                        (apt) => DropdownMenuItem(
+                      ...apartments.map((apt) {
+                        final bName = blockNames[apt.blockId] ?? '';
+                        final label = bName.isNotEmpty
+                            ? '$bName • Daire No: ${apt.doorNumber} (Kat ${apt.floor})'
+                            : 'Daire No: ${apt.doorNumber} (Kat ${apt.floor})';
+                        return DropdownMenuItem(
                           value: apt.id,
-                          child: Text(
-                            'Daire No: ${apt.doorNumber} (Kat ${apt.floor})',
-                          ),
-                        ),
-                      ),
+                          child: Text(label),
+                        );
+                      }),
                     ],
                     onChanged: _isSubmitting
                         ? null

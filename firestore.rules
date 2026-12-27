@@ -1,585 +1,728 @@
-// P-4.5 – KomşuNet RBAC, multi-tenant siteId, B seçeneği ve tam super_admin platform kuralları
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // =========================================================================
+    // YARDIMCI FONKSİYONLAR
+    // =========================================================================
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function userPath() {
-      return /databases/$(database)/documents/users/$(request.auth.uid);
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
     }
 
     function hasUserDoc() {
-      return isSignedIn() && exists(userPath());
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
     }
 
     function currentUserData() {
-      return get(userPath()).data;
+      return get(userDocPath(request.auth.uid)).data;
     }
 
-    function currentRole() {
-      return hasUserDoc() ? currentUserData().get('roleId', null) : null;
+    function userRole() {
+      return hasUserDoc() ? currentUserData().get('roleId', '') : '';
     }
 
-    function currentSiteId() {
-      return hasUserDoc() ? currentUserData().get('siteId', null) : null;
+    function userSiteId() {
+      return hasUserDoc() ? currentUserData().get('siteId', '') : '';
     }
 
-    function currentApartmentId() {
-      return hasUserDoc() ? currentUserData().get('apartmentId', null) : null;
+    function userApartmentId() {
+      let apt = hasUserDoc() ? currentUserData().get('apartmentId', '') : '';
+      return apt is string ? apt : '';
     }
 
-    function sitePath(siteId) {
-      return /databases/$(database)/documents/sites/$(siteId);
+    function hasUserApartment() {
+      return userApartmentId().size() > 0;
     }
 
-    function siteExists(siteId) {
-      return siteId is string &&
-        siteId.size() > 0 &&
-        exists(sitePath(siteId));
-    }
-
-    function isSiteActive(siteId) {
-      return siteExists(siteId) &&
-        get(sitePath(siteId)).data.get('isActive', true) == true;
-    }
-
-    function isApprovedUser() {
-      return hasUserDoc() &&
-        currentUserData().get('isApproved', false) == true &&
-        currentUserData().get('isActive', true) == true;
-    }
-
-    // Site kullanıcıları için hem site eşleşmesi hem sitenin aktif olması zorunlu
-    function sameSite(siteId) {
-      return isSignedIn() &&
-        siteId is string &&
-        siteId.size() > 0 &&
-        currentSiteId() == siteId &&
-        isSiteActive(siteId);
-    }
-
-    function hasApartmentAssigned() {
-      return currentApartmentId() is string && currentApartmentId().size() > 0;
+    function isActiveApproved() {
+      return hasUserDoc()
+        && currentUserData().get('isActive', false) == true
+        && currentUserData().get('isApproved', false) == true;
     }
 
     function isSuperAdmin() {
-      return isApprovedUser() && currentRole() == 'super_admin';
+      return isActiveApproved() && userRole() == 'super_admin';
     }
 
-    function isAdmin() {
-      return isApprovedUser() && currentRole() == 'admin';
+    function isNonEmptyString(val) {
+      return val is string && val.size() > 0;
     }
 
-    function isResident() {
-      return isApprovedUser() && currentRole() == 'resident';
-    }
-
-    function isStaff() {
-      return isApprovedUser() && currentRole() == 'staff';
-    }
-
-    function isGuard() {
-      return isApprovedUser() && currentRole() == 'guard';
-    }
-
-    function isNullOrEmpty(val) {
+    function isNullOrEmpty(data, field) {
+      let val = data.get(field, null);
       return val == null || val == '';
     }
 
-    function isValidInviteCodeFormat(code) {
-      return code is string &&
-        code.size() >= 16 &&
-        code.size() <= 64 &&
-        code.matches('^[A-Za-z0-9_-]+$');
-    }
-
-    function invitePath(code) {
-      return /databases/$(database)/documents/admin_invites/$(code);
-    }
-
-    function inviteData(code) {
-      return get(invitePath(code)).data;
-    }
-
-    function isValidSiteApartment(aptId, siteId) {
-      return aptId == null || (
-        aptId is string &&
-        aptId.size() > 0 &&
-        exists(/databases/$(database)/documents/apartments/$(aptId)) &&
-        get(/databases/$(database)/documents/apartments/$(aptId)).data.siteId == siteId
-      );
-    }
-
-    function maintenanceRequestPath(requestId) {
-      return /databases/$(database)/documents/maintenance_requests/$(requestId);
-    }
-
-    function maintenanceRequestData(requestId) {
-      return get(maintenanceRequestPath(requestId)).data;
-    }
-
-    function canAccessMaintenanceRequest(requestId) {
-      return requestId is string &&
-        requestId.size() > 0 &&
-        exists(maintenanceRequestPath(requestId)) && (
-          (isAdmin() && sameSite(maintenanceRequestData(requestId).siteId)) ||
-          (isStaff() &&
-            sameSite(maintenanceRequestData(requestId).siteId) &&
-            maintenanceRequestData(requestId).assignedTo == request.auth.uid) ||
-          (isResident() &&
-            hasApartmentAssigned() &&
-            sameSite(maintenanceRequestData(requestId).siteId) &&
-            maintenanceRequestData(requestId).apartmentId == currentApartmentId())
+    function isOptionalHttpsUrl(data, field) {
+      let val = data.get(field, null);
+      return val == null
+        || (
+          val is string
+          && (
+            val == ''
+            || (val.size() <= 2048 && val.matches('^https://.*'))
+          )
         );
     }
 
-    // Global roller – istemci tarafından değiştirilemez
-    match /roles/{roleId} {
-      allow read: if isSignedIn();
-      allow write: if false;
+    function isSiteAccessible(siteId) {
+      let sitePath = /databases/$(database)/documents/sites/$(siteId);
+      return isNonEmptyString(siteId)
+        && exists(sitePath)
+        && get(sitePath).data.get('isActive', false) == true
+        && (
+          !('subscriptionExpiresAt' in get(sitePath).data)
+          || get(sitePath).data.subscriptionExpiresAt == null
+          || request.time <= get(sitePath).data.subscriptionExpiresAt
+        );
     }
 
-    // Değiştirilemez platform denetim günlüğü
-    match /audit_logs/{logId} {
-      allow read: if isSuperAdmin();
-      allow create: if isSuperAdmin() &&
-        request.resource.data.actorId == request.auth.uid &&
-        request.resource.data.action is string &&
-        request.resource.data.action.size() > 0 &&
-        request.resource.data.createdAt is timestamp;
-      allow update, delete: if false;
+    function isApprovedInSite(siteId) {
+      return isActiveApproved()
+        && isNonEmptyString(siteId)
+        && userSiteId() == siteId;
     }
 
-    // Platform geneli duyuru kayıtları (dağıtımı notifications koleksiyonu üzerinden yapılır)
-    match /platform_announcements/{announcementId} {
-      allow read: if isSuperAdmin();
-      allow create: if isSuperAdmin() &&
-        request.resource.data.createdBy == request.auth.uid &&
-        request.resource.data.title is string &&
-        request.resource.data.title.size() > 0 &&
-        request.resource.data.body is string &&
-        request.resource.data.body.size() > 0;
-      allow update, delete: if false;
+    function isSiteAccessibleMember(siteId) {
+      return isApprovedInSite(siteId) && isSiteAccessible(siteId);
     }
 
-    // Tek kullanımlık kurulum/davet kodları (Yol B)
-    match /admin_invites/{inviteCode} {
-      allow get: if isSuperAdmin() || (isSignedIn() && isValidInviteCodeFormat(inviteCode));
-      allow list: if isSuperAdmin();
-      allow create: if isSuperAdmin() &&
-        isValidInviteCodeFormat(inviteCode) &&
-        siteExists(request.resource.data.siteId) &&
-        request.resource.data.roleId == 'admin' &&
-        request.resource.data.used == false &&
-        request.resource.data.get('revoked', false) == false &&
-        request.resource.data.createdBy == request.auth.uid &&
-        request.resource.data.expiresAt is timestamp &&
-        request.resource.data.expiresAt > request.time;
-      allow update: if isSuperAdmin() || (
-        isSignedIn() &&
-        isValidInviteCodeFormat(inviteCode) &&
-        !exists(userPath()) &&
-        resource.data.get('used', true) == false &&
-        resource.data.get('revoked', false) == false &&
-        resource.data.expiresAt is timestamp &&
-        request.time < resource.data.expiresAt &&
-        request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['used', 'usedBy', 'usedAt']) &&
-        request.resource.data.used == true &&
-        request.resource.data.usedBy == request.auth.uid &&
-        existsAfter(userPath()) &&
-        getAfter(userPath()).data.siteId == resource.data.siteId &&
-        getAfter(userPath()).data.roleId == 'admin' &&
-        getAfter(userPath()).data.isApproved == true &&
-        getAfter(userPath()).data.get('inviteCode', '') == inviteCode
-      );
-      allow delete: if isSuperAdmin();
+    function isApprovedSiteAdmin(siteId) {
+      return isApprovedInSite(siteId)
+        && userRole() == 'admin'
+        && isSiteAccessible(siteId);
     }
 
-    // Kayıt ekranı ve askı kontrolü için okuma açık; paket/kota/aktiflik yalnızca super_admin'de
+    function isRoleTransitionValid(oldData, newData) {
+      let oldRole = oldData.get('roleId', 'resident');
+      let newRole = newData.get('roleId', 'resident');
+      let oldFlag = oldData.get('everStaffOrGuard', false);
+      let newFlag = newData.get('everStaffOrGuard', false);
+      let wasStaffOrGuard = oldFlag || (oldRole in ['staff', 'guard']);
+      return (newRole in ['resident', 'staff', 'guard', 'admin'])
+        && !(newRole == 'admin' && wasStaffOrGuard)
+        && (!oldFlag || newFlag)
+        && (!wasStaffOrGuard || newRole == oldRole || newFlag)
+        && ((newRole == oldRole) || !(newRole in ['staff', 'guard']) || newFlag);
+    }
+
+    function isValidNormalSelfCreate() {
+      let data = request.resource.data;
+      return data.roleId in ['resident', 'staff', 'guard']
+        && data.isApproved == false
+        && data.isActive == true
+        && isSiteAccessible(data.siteId)
+        && isNullOrEmpty(data, 'apartmentId')
+        && isNullOrEmpty(data, 'inviteCode')
+        && data.get('everStaffOrGuard', false) == (data.roleId in ['staff', 'guard']);
+    }
+
+    function isValidInviteAdminCreate(userId) {
+      let data = request.resource.data;
+      let code = data.get('inviteCode', '');
+      let invitePath = /databases/$(database)/documents/admin_invites/$(code);
+      return code is string
+        && code.size() >= 16
+        && data.roleId == 'admin'
+        && data.isApproved == true
+        && data.isActive == true
+        && data.get('everStaffOrGuard', false) == false
+        && exists(invitePath)
+        && get(invitePath).data.get('used', true) == false
+        && get(invitePath).data.get('revoked', true) == false
+        && get(invitePath).data.get('siteId', '') == data.siteId
+        && request.time < get(invitePath).data.expiresAt
+        && isSiteAccessible(data.siteId)
+        && getAfter(invitePath).data.get('used', false) == true
+        && getAfter(invitePath).data.get('usedBy', '') == userId;
+    }
+
+    function canAccessMaintenanceRequest(reqId, expectedSiteId) {
+      let reqPath = /databases/$(database)/documents/maintenance_requests/$(reqId);
+      return isNonEmptyString(reqId)
+        && exists(reqPath)
+        && get(reqPath).data.siteId == expectedSiteId
+        && isSiteAccessibleMember(expectedSiteId)
+        && (
+          userRole() == 'admin'
+          || (userRole() in ['staff', 'guard'] && get(reqPath).data.get('assignedTo', '') == request.auth.uid)
+          || (userRole() == 'resident' && hasUserApartment() && get(reqPath).data.get('apartmentId', '') == userApartmentId())
+        );
+    }
+
+    function canCreateMaintenanceLog(reqId, expectedSiteId) {
+      let reqPath = /databases/$(database)/documents/maintenance_requests/$(reqId);
+      return isNonEmptyString(reqId)
+        && existsAfter(reqPath)
+        && getAfter(reqPath).data.siteId == expectedSiteId
+        && isSiteAccessibleMember(expectedSiteId)
+        && (
+          userRole() == 'admin'
+          || (userRole() in ['staff', 'guard'] && getAfter(reqPath).data.get('assignedTo', '') == request.auth.uid)
+          || (userRole() == 'resident' && hasUserApartment() && getAfter(reqPath).data.get('apartmentId', '') == userApartmentId())
+        );
+    }
+
+    function isPollOpenForVoting(pollId, siteId) {
+      let pollPath = /databases/$(database)/documents/polls/$(pollId);
+      return exists(pollPath)
+        && get(pollPath).data.siteId == siteId
+        && get(pollPath).data.get('isActive', false) == true
+        && request.time < get(pollPath).data.expiresAt;
+    }
+
+    function isAfterVoteMatching(pollId, siteId, votePath, oldCounts, newCounts) {
+      let afterVote = getAfter(votePath).data;
+      let optId = afterVote.get('optionId', '');
+      return afterVote.get('pollId', '') == pollId
+        && afterVote.get('siteId', '') == siteId
+        && afterVote.get('userId', '') == request.auth.uid
+        && afterVote.get('apartmentId', '') == userApartmentId()
+        && afterVote.get('counted', false) == true
+        && isNonEmptyString(optId)
+        && optId.size() <= 128
+        && !(optId in ['__proto__', 'constructor', 'prototype'])
+        && (optId in newCounts)
+        && newCounts.diff(oldCounts).affectedKeys().hasOnly([optId])
+        && oldCounts.get(optId, 0) is int
+        && newCounts.get(optId, -1) is int
+        && newCounts.get(optId, -1) == oldCounts.get(optId, 0) + 1;
+    }
+
+    function isValidResidentVoteIncrement(pollId) {
+      let votePath = /databases/$(database)/documents/poll_votes/$(pollId + '_' + request.auth.uid);
+      let oldCounts = resource.data.get('optionCounts', {});
+      let newCounts = request.resource.data.get('optionCounts', {});
+      let oldTotal = resource.data.get('totalVotes', 0);
+      let newTotal = request.resource.data.get('totalVotes', 0);
+      return isSiteAccessibleMember(resource.data.siteId)
+        && userRole() == 'resident'
+        && hasUserApartment()
+        && resource.data.get('isActive', false) == true
+        && request.time < resource.data.expiresAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['optionCounts', 'totalVotes'])
+        && oldCounts is map
+        && newCounts is map
+        && oldTotal is int
+        && newTotal is int
+        && newTotal == oldTotal + 1
+        && !exists(votePath)
+        && existsAfter(votePath)
+        && isAfterVoteMatching(pollId, resource.data.siteId, votePath, oldCounts, newCounts);
+    }
+
+    function isPollCounterIncremented(pollPath, siteId, optionId) {
+      let beforePoll = get(pollPath).data;
+      let afterPoll = getAfter(pollPath).data;
+      let oldCounts = beforePoll.get('optionCounts', {});
+      let newCounts = afterPoll.get('optionCounts', {});
+      let oldTotal = beforePoll.get('totalVotes', 0);
+      let newTotal = afterPoll.get('totalVotes', 0);
+      return beforePoll.siteId == siteId
+        && afterPoll.siteId == siteId
+        && oldTotal is int
+        && newTotal is int
+        && newTotal == oldTotal + 1
+        && oldCounts is map
+        && newCounts is map
+        && (optionId in newCounts)
+        && oldCounts.get(optionId, 0) is int
+        && newCounts.get(optionId, -1) is int
+        && newCounts.get(optionId, -1) == oldCounts.get(optionId, 0) + 1;
+    }
+
+    function isPollCounterIncrementedByVote(pollId, siteId, optionId) {
+      let pollPath = /databases/$(database)/documents/polls/$(pollId);
+      return exists(pollPath)
+        && existsAfter(pollPath)
+        && isPollCounterIncremented(pollPath, siteId, optionId);
+    }
+
+    function isValidFacilityReservation(data) {
+      let facPath = /databases/$(database)/documents/facilities/$(data.facilityId);
+      return isNonEmptyString(data.get('facilityId', ''))
+        && exists(facPath)
+        && get(facPath).data.siteId == data.siteId
+        && get(facPath).data.get('isActive', false) == true
+        && data.get('guestCount', 0) is int
+        && data.guestCount >= 1
+        && data.guestCount <= get(facPath).data.maxCapacity
+        && data.get('startTime', null) is timestamp
+        && data.get('endTime', null) is timestamp
+        && data.startTime >= request.time
+        && data.endTime > data.startTime;
+    }
+
+    function isOnlySelfAddedToReadBy(oldData, newData) {
+      let oldReadBy = oldData.get('readBy', []);
+      let newReadBy = newData.get('readBy', []);
+      return oldReadBy is list
+        && newReadBy is list
+        && !(request.auth.uid in oldReadBy)
+        && newReadBy.hasAll(oldReadBy)
+        && newReadBy.size() == oldReadBy.size() + 1
+        && newReadBy.toSet().difference(oldReadBy.toSet()) == [request.auth.uid].toSet();
+    }
+
+    // =========================================================================
+    // SITES & BLOCKS
+    // =========================================================================
     match /sites/{siteId} {
       allow read: if true;
-      allow create: if isSuperAdmin();
+      allow create, delete: if isSuperAdmin();
       allow update: if isSuperAdmin() || (
-        isAdmin() &&
-        sameSite(siteId) &&
-        request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'address', 'city', 'apartmentCount']) &&
-        (
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['apartmentCount']) ||
+        isApprovedSiteAdmin(siteId)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['apartmentCount'])
+        && request.resource.data.apartmentCount is int
+        && request.resource.data.apartmentCount >= 0
+        && (
           (
-            request.resource.data.apartmentCount is int &&
-            request.resource.data.apartmentCount >= 0 &&
-            (
-              request.resource.data.apartmentCount <= resource.data.get('apartmentCount', 0) ||
-              request.resource.data.apartmentCount <= resource.data.get('maxApartments', 1000)
-            )
+            request.resource.data.apartmentCount == resource.data.get('apartmentCount', 0) + 1
+            && request.resource.data.apartmentCount <= resource.data.get('maxApartments', 100)
           )
+          || request.resource.data.apartmentCount == resource.data.get('apartmentCount', 0) - 1
         )
       );
-      allow delete: if isSuperAdmin();
     }
 
     match /blocks/{blockId} {
       allow read: if true;
-      allow create: if (isSuperAdmin() && siteExists(request.resource.data.siteId)) ||
-        (isAdmin() && sameSite(request.resource.data.siteId));
-      allow update: if (
-        isSuperAdmin() &&
-        request.resource.data.siteId == resource.data.siteId
-      ) || (
-        isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId
+      allow create: if isSuperAdmin() || (
+        isApprovedSiteAdmin(request.resource.data.siteId)
+        && request.resource.data.get('apartmentCount', 0) == 0
       );
-      allow delete: if isSuperAdmin() || (isAdmin() && sameSite(resource.data.siteId));
-    }
-
-    // B seçeneği: Daire ve plaka bilgileri dışarıya, diğer sakinlere ve super_admin'e kilitli
-    match /apartments/{apartmentId} {
-      allow read: if (
-        (isAdmin() || isGuard() || isStaff()) &&
-        sameSite(resource.data.siteId)
-      ) || (
-        isResident() &&
-        hasApartmentAssigned() &&
-        currentApartmentId() == apartmentId &&
-        sameSite(resource.data.siteId)
-      );
-      allow create: if isAdmin() && sameSite(request.resource.data.siteId);
-      allow update: if (
-        isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId
-      ) || (
-        isResident() &&
-        hasApartmentAssigned() &&
-        currentApartmentId() == apartmentId &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['licensePlates']) &&
-        request.resource.data.licensePlates is list &&
-        request.resource.data.licensePlates.size() <= 10
-      );
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
-    }
-
-    match /users/{userId} {
-      allow read: if (isSignedIn() && request.auth.uid == userId) ||
-        isSuperAdmin() ||
-        ((isAdmin() || isGuard()) && sameSite(resource.data.siteId));
-      allow create: if (
-        isSignedIn() &&
-        request.auth.uid == userId &&
-        request.resource.data.roleId in ['resident', 'staff', 'guard'] &&
-        request.resource.data.isApproved == false &&
-        request.resource.data.get('isActive', true) == true &&
-        isSiteActive(request.resource.data.siteId) &&
-        request.resource.data.get('apartmentId', null) == null
-      ) || (
-        // Yol B: Geçerli tek kullanımlık kurulum kodu ile ilk admin kaydı
-        isSignedIn() &&
-        request.auth.uid == userId &&
-        request.resource.data.roleId == 'admin' &&
-        request.resource.data.isApproved == true &&
-        request.resource.data.get('isActive', true) == true &&
-        request.resource.data.get('apartmentId', null) == null &&
-        isSiteActive(request.resource.data.siteId) &&
-        request.resource.data.get('inviteCode', null) is string &&
-        isValidInviteCodeFormat(request.resource.data.inviteCode) &&
-        exists(invitePath(request.resource.data.inviteCode)) &&
-        inviteData(request.resource.data.inviteCode).get('used', true) == false &&
-        inviteData(request.resource.data.inviteCode).get('revoked', false) == false &&
-        inviteData(request.resource.data.inviteCode).siteId == request.resource.data.siteId &&
-        inviteData(request.resource.data.inviteCode).roleId == 'admin' &&
-        inviteData(request.resource.data.inviteCode).expiresAt is timestamp &&
-        request.time < inviteData(request.resource.data.inviteCode).expiresAt &&
-        getAfter(invitePath(request.resource.data.inviteCode)).data.used == true &&
-        getAfter(invitePath(request.resource.data.inviteCode)).data.usedBy == request.auth.uid
-      );
-      allow update: if (
-        (
-          // super_admin: rol/onay/aktiflik güncellemesi + yanlış site taşıma (apartmentId sıfırlanarak)
-          isSuperAdmin() &&
-          request.auth.uid != userId &&
-          resource.data.get('roleId', null) != 'super_admin' &&
-          siteExists(request.resource.data.siteId) &&
-          request.resource.data.roleId in ['admin', 'resident', 'staff', 'guard'] &&
-          (
-            (
-              request.resource.data.siteId == resource.data.siteId &&
-              (
-                request.resource.data.get('apartmentId', null) == resource.data.get('apartmentId', null) ||
-                isValidSiteApartment(request.resource.data.get('apartmentId', null), resource.data.siteId)
-              )
-            ) || (
-              request.resource.data.siteId != resource.data.siteId &&
-              request.resource.data.get('apartmentId', null) == null
+      allow update: if isSuperAdmin() || (
+        isApprovedSiteAdmin(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['apartmentCount'])
+          || (
+            request.resource.data.apartmentCount is int
+            && request.resource.data.apartmentCount >= 0
+            && (
+              request.resource.data.apartmentCount == resource.data.get('apartmentCount', 0) + 1
+              || request.resource.data.apartmentCount == resource.data.get('apartmentCount', 0) - 1
             )
           )
-        ) || (
-          isAdmin() &&
-          sameSite(resource.data.siteId) &&
-          resource.data.get('roleId', null) != 'super_admin' &&
-          request.resource.data.siteId == resource.data.siteId &&
-          request.resource.data.roleId in ['admin', 'resident', 'staff', 'guard'] &&
-          (
-            request.resource.data.get('apartmentId', null) == resource.data.get('apartmentId', null) ||
-            isValidSiteApartment(request.resource.data.get('apartmentId', null), resource.data.siteId)
-          )
-        ) || (
-          isSignedIn() &&
-          request.auth.uid == userId &&
-          request.resource.data.roleId == resource.data.roleId &&
-          request.resource.data.isApproved == resource.data.isApproved &&
-          request.resource.data.get('isActive', true) == resource.data.get('isActive', true) &&
-          request.resource.data.siteId == resource.data.siteId &&
-          request.resource.data.get('apartmentId', null) == resource.data.get('apartmentId', null) &&
-          request.resource.data.get('inviteCode', null) == resource.data.get('inviteCode', null)
         )
-      ) && !(
-        resource.data.get('roleId', null) in ['staff', 'guard'] &&
-        request.resource.data.get('roleId', null) == 'admin'
       );
-      allow delete: if (
-        isSuperAdmin() &&
-        request.auth.uid != userId &&
-        resource.data.get('roleId', null) != 'super_admin'
-      ) || (
-        isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.auth.uid != userId &&
-        resource.data.get('roleId', null) != 'super_admin'
-      );
+      allow delete: if (isSuperAdmin() || isApprovedSiteAdmin(resource.data.siteId))
+        && resource.data.get('apartmentCount', 0) == 0;
     }
 
-    match /dues_definitions/{docId} {
-      allow read: if isApprovedUser() && sameSite(resource.data.siteId);
-      allow create: if isAdmin() && sameSite(request.resource.data.siteId);
-      allow update: if isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId;
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
-    }
-
-    match /expenses/{docId} {
-      allow read: if isApprovedUser() && sameSite(resource.data.siteId);
-      allow create: if isAdmin() && sameSite(request.resource.data.siteId);
-      allow update: if isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId;
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
-    }
-
-    match /announcements/{docId} {
-      allow read: if isApprovedUser() && sameSite(resource.data.siteId);
-      allow create: if isAdmin() && sameSite(request.resource.data.siteId);
-      allow update: if isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId;
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
-    }
-
-    match /polls/{docId} {
-      allow read: if isApprovedUser() && sameSite(resource.data.siteId);
-      allow create: if isAdmin() && sameSite(request.resource.data.siteId);
-      allow update: if isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId;
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
-    }
-
-    match /facilities/{docId} {
-      allow read: if isApprovedUser() && sameSite(resource.data.siteId);
-      allow create: if isAdmin() && sameSite(request.resource.data.siteId);
-      allow update: if isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId;
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
-    }
-
-    match /payments/{paymentId} {
-      allow read: if (isAdmin() && sameSite(resource.data.siteId)) || (
-        isResident() &&
-        hasApartmentAssigned() &&
-        sameSite(resource.data.siteId) &&
-        resource.data.apartmentId == currentApartmentId()
-      );
-      allow create: if (isAdmin() && sameSite(request.resource.data.siteId)) || (
-        isResident() &&
-        hasApartmentAssigned() &&
-        sameSite(request.resource.data.siteId) &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.apartmentId == currentApartmentId() &&
-        request.resource.data.status == 'pending' &&
-        request.resource.data.amount is number &&
-        request.resource.data.amount > 0 &&
-        isNullOrEmpty(request.resource.data.get('reviewedBy', null)) &&
-        request.resource.data.get('reviewedAt', null) == null &&
-        isNullOrEmpty(request.resource.data.get('adminNote', null))
-      );
-      allow update: if isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId;
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
-    }
-
-    match /maintenance_requests/{requestId} {
-      allow read: if (isAdmin() && sameSite(resource.data.siteId)) || (
-        isResident() &&
-        hasApartmentAssigned() &&
-        sameSite(resource.data.siteId) &&
-        resource.data.apartmentId == currentApartmentId()
-      ) || (
-        isStaff() &&
-        sameSite(resource.data.siteId) &&
-        resource.data.assignedTo == request.auth.uid
-      );
-      allow create: if (isAdmin() && sameSite(request.resource.data.siteId)) || (
-        isResident() &&
-        hasApartmentAssigned() &&
-        sameSite(request.resource.data.siteId) &&
-        request.resource.data.createdBy == request.auth.uid &&
-        request.resource.data.apartmentId == currentApartmentId() &&
-        request.resource.data.status == 'open' &&
-        isNullOrEmpty(request.resource.data.get('assignedTo', null))
-      );
+    // =========================================================================
+    // APARTMENTS
+    // =========================================================================
+    match /apartments/{apartmentId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId)
+        && (
+          userRole() in ['admin', 'staff', 'guard']
+          || (hasUserApartment() && apartmentId == userApartmentId())
+        );
+      allow create: if isApprovedSiteAdmin(request.resource.data.siteId);
       allow update: if (
-        isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId
-      ) || (
-        isStaff() &&
-        sameSite(resource.data.siteId) &&
-        resource.data.assignedTo == request.auth.uid &&
-        request.resource.data.siteId == resource.data.siteId &&
-        request.resource.data.apartmentId == resource.data.apartmentId &&
-        request.resource.data.createdBy == resource.data.createdBy &&
-        request.resource.data.assignedTo == resource.data.assignedTo
-      );
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
+          isApprovedSiteAdmin(resource.data.siteId)
+          && request.resource.data.siteId == resource.data.siteId
+        ) || (
+          isSiteAccessibleMember(resource.data.siteId)
+          && hasUserApartment()
+          && apartmentId == userApartmentId()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['licensePlates'])
+          && request.resource.data.licensePlates is list
+          && request.resource.data.licensePlates.size() <= 20
+        );
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
     }
 
-    match /maintenance_logs/{logId} {
-      allow read: if isApprovedUser() && canAccessMaintenanceRequest(resource.data.requestId);
-      allow create: if (
-        isAdmin() &&
-        request.resource.data.requestId is string &&
-        request.resource.data.requestId.size() > 0 &&
-        exists(maintenanceRequestPath(request.resource.data.requestId)) &&
-        sameSite(maintenanceRequestData(request.resource.data.requestId).siteId)
-      ) || (
-        isStaff() &&
-        request.resource.data.actorId == request.auth.uid &&
-        request.resource.data.requestId is string &&
-        request.resource.data.requestId.size() > 0 &&
-        exists(maintenanceRequestPath(request.resource.data.requestId)) &&
-        sameSite(maintenanceRequestData(request.resource.data.requestId).siteId) &&
-        maintenanceRequestData(request.resource.data.requestId).assignedTo == request.auth.uid
-      );
-      allow update, delete: if isAdmin() &&
-        resource.data.requestId is string &&
-        resource.data.requestId.size() > 0 &&
-        exists(maintenanceRequestPath(resource.data.requestId)) &&
-        sameSite(maintenanceRequestData(resource.data.requestId).siteId);
+    // =========================================================================
+    // USERS
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId)
+        || isSuperAdmin()
+        || (
+          isSiteAccessibleMember(resource.data.siteId)
+          && userRole() in ['admin', 'guard']
+        );
+      allow list: if isSuperAdmin()
+        || (
+          isActiveApproved()
+          && isSiteAccessible(userSiteId())
+          && userRole() in ['admin', 'guard']
+          && resource.data.siteId == userSiteId()
+        );
+
+      allow create: if isOwner(userId)
+        && (isValidNormalSelfCreate() || isValidInviteAdminCreate(userId));
+
+      allow update: if (
+          isSuperAdmin()
+          && resource.data.get('roleId', '') != 'super_admin'
+          && isRoleTransitionValid(resource.data, request.resource.data)
+        ) || (
+          isApprovedSiteAdmin(resource.data.siteId)
+          && resource.data.get('roleId', '') in ['resident', 'staff', 'guard']
+          && request.resource.data.get('roleId', 'resident') in ['resident', 'staff', 'guard']
+          && request.resource.data.siteId == resource.data.siteId
+          && isRoleTransitionValid(resource.data, request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['roleId', 'apartmentId', 'isApproved', 'isActive', 'everStaffOrGuard', 'updatedAt'])
+        ) || (
+          isOwner(userId)
+          && resource.data.get('isActive', false) == true
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['fullName', 'phone', 'photoUrl'])
+          && (
+            !('fullName' in request.resource.data)
+            || request.resource.data.fullName == null
+            || (request.resource.data.fullName is string && request.resource.data.fullName.size() <= 120)
+          )
+          && (
+            !('phone' in request.resource.data)
+            || request.resource.data.phone == null
+            || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40)
+          )
+          && isOptionalHttpsUrl(request.resource.data, 'photoUrl')
+        );
+      allow delete: if false;
     }
 
-    match /poll_votes/{voteId} {
-      allow read: if isApprovedUser() && sameSite(resource.data.siteId);
-      allow create: if isResident() &&
-        sameSite(request.resource.data.siteId) &&
-        request.resource.data.pollId is string &&
-        request.resource.data.pollId.size() > 0 &&
-        voteId == request.resource.data.pollId + '_' + request.auth.uid &&
-        request.resource.data.userId == request.auth.uid &&
-        !exists(/databases/$(database)/documents/poll_votes/$(voteId)) &&
-        exists(/databases/$(database)/documents/polls/$(request.resource.data.pollId)) &&
-        get(/databases/$(database)/documents/polls/$(request.resource.data.pollId)).data.siteId == currentSiteId() &&
-        get(/databases/$(database)/documents/polls/$(request.resource.data.pollId)).data.get('isActive', true) == true;
+    // =========================================================================
+    // ADMIN_INVITES, AUDIT_LOGS, PLATFORM_ANNOUNCEMENTS
+    // =========================================================================
+    match /admin_invites/{code} {
+      allow get: if isSuperAdmin() || isSignedIn();
+      allow list: if isSuperAdmin();
+      allow create, delete: if isSuperAdmin();
+      allow update: if isSuperAdmin() || (
+        isSignedIn()
+        && resource.data.get('used', true) == false
+        && resource.data.get('revoked', true) == false
+        && request.time < resource.data.expiresAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['used', 'usedBy', 'usedAt'])
+        && request.resource.data.used == true
+        && request.resource.data.usedBy == request.auth.uid
+        && getAfter(userDocPath(request.auth.uid)).data.get('inviteCode', '') == code
+        && getAfter(userDocPath(request.auth.uid)).data.get('roleId', '') == 'admin'
+        && getAfter(userDocPath(request.auth.uid)).data.get('siteId', '') == resource.data.siteId
+      );
+    }
+
+    match /audit_logs/{logId} {
+      allow read, create: if isSuperAdmin();
       allow update, delete: if false;
     }
 
-    match /reservations/{reservationId} {
-      allow read: if isApprovedUser() && sameSite(resource.data.siteId);
-      allow create: if (isAdmin() && sameSite(request.resource.data.siteId)) || (
-        isResident() &&
-        hasApartmentAssigned() &&
-        sameSite(request.resource.data.siteId) &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.apartmentId == currentApartmentId() &&
-        request.resource.data.status == 'pending' &&
-        isNullOrEmpty(request.resource.data.get('reviewedBy', null)) &&
-        request.resource.data.get('reviewedAt', null) == null &&
-        isNullOrEmpty(request.resource.data.get('adminNote', null)) &&
-        request.resource.data.facilityId is string &&
-        request.resource.data.facilityId.size() > 0 &&
-        exists(/databases/$(database)/documents/facilities/$(request.resource.data.facilityId)) &&
-        get(/databases/$(database)/documents/facilities/$(request.resource.data.facilityId)).data.siteId == currentSiteId()
-      );
-      allow update: if (
-        isAdmin() &&
-        sameSite(resource.data.siteId) &&
-        request.resource.data.siteId == resource.data.siteId
-      ) || (
-        isResident() &&
-        sameSite(resource.data.siteId) &&
-        resource.data.userId == request.auth.uid &&
-        resource.data.status in ['pending', 'confirmed'] &&
-        request.resource.data.status == 'cancelled' &&
-        request.resource.data.siteId == resource.data.siteId &&
-        request.resource.data.userId == resource.data.userId &&
-        request.resource.data.apartmentId == resource.data.apartmentId &&
-        request.resource.data.facilityId == resource.data.facilityId &&
-        request.resource.data.startTime == resource.data.startTime &&
-        request.resource.data.endTime == resource.data.endTime &&
-        request.resource.data.get('reviewedBy', null) == resource.data.get('reviewedBy', null) &&
-        request.resource.data.get('reviewedAt', null) == resource.data.get('reviewedAt', null) &&
-        request.resource.data.get('adminNote', null) == resource.data.get('adminNote', null)
-      );
-      allow delete: if isAdmin() && sameSite(resource.data.siteId);
+    match /platform_announcements/{annId} {
+      allow read: if isSuperAdmin() || (isActiveApproved() && userRole() == 'admin');
+      allow create: if isSuperAdmin();
+      allow update, delete: if false;
     }
 
-    match /notifications/{notificationId} {
-      allow read: if (isSignedIn() && resource.data.userId == request.auth.uid) ||
-        (isSuperAdmin() && resource.data.get('targetRole', null) == 'super_admin') || (
-          isApprovedUser() &&
-          sameSite(resource.data.siteId) &&
-          resource.data.get('targetRole', null) == currentRole()
+    // =========================================================================
+    // FINANCE (DUES_DEFINITIONS, EXPENSES, PAYMENTS)
+    // =========================================================================
+    match /dues_definitions/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId)
+        && userRole() in ['admin', 'resident'];
+      allow create: if isApprovedSiteAdmin(request.resource.data.siteId);
+      allow update: if isApprovedSiteAdmin(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId;
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    match /expenses/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId)
+        && userRole() in ['admin', 'resident'];
+      allow create: if isApprovedSiteAdmin(request.resource.data.siteId);
+      allow update: if isApprovedSiteAdmin(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId;
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    match /payments/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId)
+        && (
+          userRole() == 'admin'
+          || (userRole() == 'resident' && hasUserApartment() && resource.data.apartmentId == userApartmentId())
         );
-      allow create: if isSuperAdmin() || (
-        (isAdmin() || isStaff()) &&
-        sameSite(request.resource.data.siteId)
-      ) || (
-        isApprovedUser() &&
-        sameSite(request.resource.data.siteId) &&
-        request.resource.data.get('targetRole', null) == 'admin' &&
-        isNullOrEmpty(request.resource.data.get('userId', null))
-      ) || (
-        hasUserDoc() &&
-        sameSite(request.resource.data.siteId) &&
-        request.resource.data.get('targetRole', null) == 'admin' &&
-        isNullOrEmpty(request.resource.data.get('userId', null)) &&
-        request.resource.data.get('type', '') == 'system'
-      );
+
+      allow create: if isSiteAccessibleMember(request.resource.data.siteId)
+        && (
+          userRole() == 'admin'
+          || (
+            userRole() == 'resident'
+            && hasUserApartment()
+            && request.resource.data.apartmentId == userApartmentId()
+            && request.resource.data.get('userId', '') == request.auth.uid
+            && request.resource.data.get('status', '') == 'pending'
+            && request.resource.data.amount is number
+            && !math.isNaN(request.resource.data.amount)
+            && request.resource.data.amount <= 10000000
+            && request.resource.data.amount > 0
+            && isNonEmptyString(request.resource.data.get('duesId', ''))
+            && exists(/databases/$(database)/documents/dues_definitions/$(request.resource.data.duesId))
+            && get(/databases/$(database)/documents/dues_definitions/$(request.resource.data.duesId)).data.siteId == request.resource.data.siteId
+            && isNullOrEmpty(request.resource.data, 'adminNote')
+            && isNullOrEmpty(request.resource.data, 'reviewedBy')
+            && (!('reviewedAt' in request.resource.data) || request.resource.data.reviewedAt == null)
+            && isOptionalHttpsUrl(request.resource.data, 'receiptUrl')
+          )
+        );
+
+      allow update: if isApprovedSiteAdmin(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId
+        && resource.data.get('status', '') == 'pending'
+        && request.resource.data.get('status', '') in ['approved', 'rejected']
+        && request.resource.data.get('reviewedBy', '') == request.auth.uid
+        && request.resource.data.amount == resource.data.amount
+        && request.resource.data.apartmentId == resource.data.apartmentId
+        && request.resource.data.get('userId', '') == resource.data.get('userId', '')
+        && request.resource.data.duesId == resource.data.duesId;
+
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    // =========================================================================
+    // MAINTENANCE_REQUESTS & MAINTENANCE_LOGS
+    // =========================================================================
+    match /maintenance_requests/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId)
+        && (
+          userRole() == 'admin'
+          || (userRole() in ['staff', 'guard'] && resource.data.assignedTo == request.auth.uid)
+          || (userRole() == 'resident' && hasUserApartment() && resource.data.apartmentId == userApartmentId())
+        );
+
+      allow create: if isSiteAccessibleMember(request.resource.data.siteId)
+        && (
+          userRole() == 'admin'
+          || (
+            userRole() == 'resident'
+            && hasUserApartment()
+            && request.resource.data.apartmentId == userApartmentId()
+            && request.resource.data.get('createdBy', '') == request.auth.uid
+            && request.resource.data.get('status', '') == 'open'
+            && isNullOrEmpty(request.resource.data, 'assignedTo')
+            && isNonEmptyString(request.resource.data.get('title', ''))
+            && (
+              !('imageUrls' in request.resource.data)
+              || (request.resource.data.imageUrls is list && request.resource.data.imageUrls.size() <= 10)
+            )
+          )
+        );
+
+      allow update: if isSiteAccessibleMember(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId
+        && (
+          userRole() == 'admin'
+          || (
+            userRole() in ['staff', 'guard']
+            && resource.data.assignedTo == request.auth.uid
+            && !(resource.data.get('status', '') in ['resolved', 'cancelled'])
+            && request.resource.data.get('status', '') in ['in_progress', 'resolved']
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'updatedAt'])
+          )
+          || (
+            userRole() == 'resident'
+            && hasUserApartment()
+            && resource.data.apartmentId == userApartmentId()
+            && resource.data.get('status', '') == 'open'
+            && request.resource.data.get('status', '') == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    match /maintenance_logs/{docId} {
+      allow read: if isApprovedSiteAdmin(resource.data.siteId)
+        || canAccessMaintenanceRequest(resource.data.get('requestId', ''), resource.data.siteId);
+
+      allow create: if request.resource.data.get('actorId', '') == request.auth.uid
+        && canCreateMaintenanceLog(request.resource.data.get('requestId', ''), request.resource.data.siteId);
+
+      allow update, delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    // =========================================================================
+    // ANNOUNCEMENTS, POLLS, POLL_VOTES
+    // =========================================================================
+    match /announcements/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId);
+      allow create: if isApprovedSiteAdmin(request.resource.data.siteId);
+      allow update: if isApprovedSiteAdmin(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId;
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    match /polls/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId);
+      allow create: if isApprovedSiteAdmin(request.resource.data.siteId);
       allow update: if (
-        (isSignedIn() && resource.data.userId == request.auth.uid) ||
-        (isSuperAdmin() && resource.data.get('targetRole', null) == 'super_admin') || (
-          isApprovedUser() &&
-          sameSite(resource.data.siteId) &&
-          resource.data.get('targetRole', null) == currentRole()
+        isApprovedSiteAdmin(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId
+      ) || isValidResidentVoteIncrement(docId);
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    match /poll_votes/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId)
+        && (
+          userRole() == 'admin'
+          || resource.data.userId == request.auth.uid
+        );
+
+      allow create: if isSiteAccessibleMember(request.resource.data.siteId)
+        && userRole() == 'resident'
+        && hasUserApartment()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.get('apartmentId', '') == userApartmentId()
+        && isNonEmptyString(request.resource.data.get('pollId', ''))
+        && isNonEmptyString(request.resource.data.get('optionId', ''))
+        && request.resource.data.get('optionId', '').size() <= 128
+        && !(request.resource.data.get('optionId', '') in ['__proto__', 'constructor', 'prototype'])
+        && request.resource.data.get('counted', false) == true
+        && docId == request.resource.data.pollId + '_' + request.auth.uid
+        && isPollOpenForVoting(request.resource.data.pollId, request.resource.data.siteId)
+        && isPollCounterIncrementedByVote(
+          request.resource.data.pollId,
+          request.resource.data.siteId,
+          request.resource.data.optionId
+        );
+
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // FACILITIES & RESERVATIONS
+    // =========================================================================
+    match /facilities/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId);
+      allow create: if isApprovedSiteAdmin(request.resource.data.siteId);
+      allow update: if isApprovedSiteAdmin(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId;
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    match /reservations/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId)
+        && (
+          userRole() == 'admin'
+          || (userRole() == 'resident' && hasUserApartment() && resource.data.apartmentId == userApartmentId())
+        );
+
+      allow create: if isSiteAccessibleMember(request.resource.data.siteId)
+        && (
+          userRole() == 'admin'
+          || (
+            userRole() == 'resident'
+            && hasUserApartment()
+            && request.resource.data.apartmentId == userApartmentId()
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.get('status', '') == 'pending'
+            && isNullOrEmpty(request.resource.data, 'reviewedBy')
+            && isNullOrEmpty(request.resource.data, 'adminNote')
+            && (!('reviewedAt' in request.resource.data) || request.resource.data.reviewedAt == null)
+            && isValidFacilityReservation(request.resource.data)
+          )
+        );
+
+      allow update: if isSiteAccessibleMember(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId
+        && (
+          userRole() == 'admin'
+          || (
+            userRole() == 'resident'
+            && hasUserApartment()
+            && resource.data.apartmentId == userApartmentId()
+            && resource.data.userId == request.auth.uid
+            && resource.data.get('status', '') in ['pending', 'confirmed']
+            && request.resource.data.get('status', '') == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    // =========================================================================
+    // NOTIFICATIONS
+    // =========================================================================
+    match /notifications/{docId} {
+      allow read: if isSuperAdmin()
+        || (
+          isSignedIn()
+          && (
+            resource.data.get('userId', '') == request.auth.uid
+            || (
+              isSiteAccessibleMember(resource.data.siteId)
+              && (
+                resource.data.get('targetRole', '') == userRole()
+                || resource.data.get('targetRole', '') == 'all'
+              )
+            )
+          )
+        );
+
+      allow create: if isSuperAdmin()
+        || (
+          isApprovedSiteAdmin(request.resource.data.siteId)
+          && request.resource.data.get('isRead', false) == false
+          && request.resource.data.get('readBy', []) is list
+          && request.resource.data.get('readBy', []).size() == 0
+        );
+
+      allow update: if isSuperAdmin()
+        || (
+          isSignedIn()
+          && isNullOrEmpty(resource.data, 'targetRole')
+          && resource.data.get('userId', '') == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['isRead', 'readBy'])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isRead'])
+            || request.resource.data.isRead is bool
+          )
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['readBy'])
+            || isOnlySelfAddedToReadBy(resource.data, request.resource.data)
+          )
         )
-      ) &&
-        request.resource.data.get('siteId', null) == resource.data.get('siteId', null) &&
-        request.resource.data.get('userId', null) == resource.data.get('userId', null) &&
-        request.resource.data.get('targetRole', null) == resource.data.get('targetRole', null) &&
-        request.resource.data.get('title', null) == resource.data.get('title', null) &&
-        request.resource.data.get('body', null) == resource.data.get('body', null) &&
-        request.resource.data.get('type', null) == resource.data.get('type', null);
-      allow delete: if isSuperAdmin() ||
-        (isAdmin() && sameSite(resource.data.siteId)) ||
-        (isSignedIn() && resource.data.userId == request.auth.uid);
+        || (
+          isSiteAccessibleMember(resource.data.siteId)
+          && isNullOrEmpty(resource.data, 'userId')
+          && (
+            resource.data.get('targetRole', '') == userRole()
+            || resource.data.get('targetRole', '') == 'all'
+          )
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['readBy'])
+          && isOnlySelfAddedToReadBy(resource.data, request.resource.data)
+        );
+
+      allow delete: if isSuperAdmin() || isApprovedSiteAdmin(resource.data.siteId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

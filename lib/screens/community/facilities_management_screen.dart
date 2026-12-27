@@ -181,6 +181,7 @@ class _FacilitiesManagementScreenState
       ),
       floatingActionButton: (isAdmin && user != null && user.siteId.isNotEmpty)
           ? FloatingActionButton.extended(
+              heroTag: 'add_facility_fab',
               key: const Key('add_facility_fab'),
               onPressed: () => _showAddDialog(user.siteId, facilities),
               icon: const Icon(Icons.add),

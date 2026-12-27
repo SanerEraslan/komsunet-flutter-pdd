@@ -80,10 +80,24 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     final appState = AppScope.read(context);
     final siteId = appState.authRepository.currentUser?.siteId;
     if (siteId == null || siteId.isEmpty) return;
+    String? auxError;
     await Future.wait([
       appState.adminRepository.loadUsers(siteId),
-      appState.adminRepository.loadApartments(siteId).catchError((_) {}),
+      appState.adminRepository.loadApartments(siteId).catchError((Object e) {
+        auxError = 'Daireler yüklenemedi: $e';
+      }),
+      appState.adminRepository.loadBlocks(siteId).catchError((Object e) {
+        auxError ??= 'Bloklar yüklenemedi: $e';
+      }),
     ]);
+    if (auxError != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(auxError!),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
   }
 
   ApartmentModel? _findApartment(
@@ -97,9 +111,16 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     return null;
   }
 
-  List<ApartmentModel> _sortedApartments(List<ApartmentModel> apartments) {
+  List<ApartmentModel> _sortedApartments(
+    List<ApartmentModel> apartments, [
+    Map<String, String> blockNames = const {},
+  ]) {
     final list = List<ApartmentModel>.from(apartments);
     list.sort((a, b) {
+      final blockA = (blockNames[a.blockId] ?? '').toLowerCase();
+      final blockB = (blockNames[b.blockId] ?? '').toLowerCase();
+      final blockCmp = blockA.compareTo(blockB);
+      if (blockCmp != 0) return blockCmp;
       final numA = int.tryParse(a.doorNumber.replaceAll(RegExp(r'\D'), ''));
       final numB = int.tryParse(b.doorNumber.replaceAll(RegExp(r'\D'), ''));
       if (numA != null && numB != null && numA != numB) {
@@ -112,12 +133,13 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   List<UserModel> _filterUsers(
     List<UserModel> users,
-    List<ApartmentModel> apartments,
-  ) {
+    List<ApartmentModel> apartments, [
+    Map<String, String> blockNames = const {},
+  ]) {
     final filtered = users.where((user) {
       switch (_selectedFilter) {
         case _UserFilter.pending:
-          if (user.isApproved) return false;
+          if (user.isApproved || !user.isActive) return false;
           break;
         case _UserFilter.inactive:
           if (user.isActive) return false;
@@ -141,11 +163,17 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toLowerCase();
         final apt = _findApartment(apartments, user.apartmentId);
-        final doorText = apt != null ? 'daire ${apt.doorNumber}'.toLowerCase() : '';
+        final aptBlock = apt != null ? (blockNames[apt.blockId] ?? '') : '';
+        final doorText =
+            apt != null ? '$aptBlock daire ${apt.doorNumber}'.toLowerCase() : '';
+        final reqText =
+            '${user.requestedBlockName ?? ''} ${user.requestedDoorNumber ?? ''}'
+                .toLowerCase();
         if (!user.fullName.toLowerCase().contains(q) &&
             !user.email.toLowerCase().contains(q) &&
             !user.phone.toLowerCase().contains(q) &&
-            !doorText.contains(q)) {
+            !doorText.contains(q) &&
+            !reqText.contains(q)) {
           return false;
         }
       }
@@ -169,8 +197,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       final proceed = await showConfirmDialog(
         context,
         title: 'Daire Atanmamış',
-        message:
-            '${user.fullName} daire sakini olarak kayıtlı ancak henüz bir dairesi atanmadı. Daire atamadan onaylamak istiyor musunuz?',
+        message: (user.requestedDoorNumber?.trim().isNotEmpty ?? false)
+            ? '${user.fullName} (${(user.requestedBlockName?.trim().isNotEmpty ?? false) ? '${user.requestedBlockName!.trim()} • ' : ''}Daire No ${user.requestedDoorNumber!.trim()} talebi) için henüz daire ataması yapılmadı. Daire atamadan onaylamak istiyor musunuz?'
+            : '${user.fullName} daire sakini olarak kayıtlı ancak henüz bir dairesi atanmadı. Daire atamadan onaylamak istiyor musunuz?',
         confirmText: 'Yine de Onayla',
       );
       if (!proceed || !mounted) return;
@@ -238,31 +267,57 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   Future<void> _showRoleDialog(UserModel user) async {
     String selectedRoleId = user.roleId;
+    final allowedRoles = _availableRoles
+        .where(
+          (r) =>
+              r.id != 'admin' ||
+              !user.isLockedOutOfAdmin ||
+              user.roleId == 'admin',
+        )
+        .toList();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text('${user.fullName} – Rol Ata'),
           content: SingleChildScrollView(
-            child: RadioGroup<String>(
-              groupValue: selectedRoleId,
-              onChanged: (val) {
-                if (val != null) setDialogState(() => selectedRoleId = val);
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: _availableRoles.map((role) {
-                  return RadioListTile<String>(
-                    key: Key('role_option_${role.id}'),
-                    value: role.id,
-                    title: Text(role.name),
-                    subtitle: Text(
-                      role.description,
-                      style: Theme.of(ctx).textTheme.bodySmall,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RadioGroup<String>(
+                  groupValue: selectedRoleId,
+                  onChanged: (val) {
+                    if (val != null) {
+                      setDialogState(() => selectedRoleId = val);
+                    }
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: allowedRoles.map((role) {
+                      return RadioListTile<String>(
+                        key: Key('role_option_${role.id}'),
+                        value: role.id,
+                        title: Text(role.name),
+                        subtitle: Text(
+                          role.description,
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                if (user.isLockedOutOfAdmin && user.roleId != 'admin')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, left: 12, right: 12),
+                    child: Text(
+                      'Teknik personel veya güvenlik geçmişi olan hesaplar site yöneticisi olarak atanamaz.',
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ),
                     ),
-                  );
-                }).toList(),
-              ),
+                  ),
+              ],
             ),
           ),
           actions: [
@@ -281,9 +336,27 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     );
 
     if (confirmed == true && selectedRoleId != user.roleId && mounted) {
+      final movingToWorker =
+          selectedRoleId == 'staff' || selectedRoleId == 'guard';
+      if (movingToWorker &&
+          user.apartmentId != null &&
+          user.apartmentId!.trim().isNotEmpty) {
+        final proceed = await showConfirmDialog(
+          context,
+          title: 'Daire Ataması Kaldırılacak',
+          message:
+              '${user.fullName} rolü "${_roleLabel(selectedRoleId)}" olarak değiştirildiğinde mevcut daire ataması kaldırılacaktır. Devam edilsin mi?',
+          confirmText: 'Devam Et',
+        );
+        if (!proceed || !mounted) return;
+      }
       final appState = AppScope.read(context);
       try {
-        await appState.adminRepository.assignRole(user.id, selectedRoleId);
+        await appState.adminRepository.assignRole(
+          user.id,
+          selectedRoleId,
+          syncApartmentOwnership: true,
+        );
         await appState.notificationRepository.notifyUserSafe(
           siteId: user.siteId,
           userId: user.id,
@@ -306,7 +379,13 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   Future<void> _showApartmentDialog(UserModel user) async {
     final appState = AppScope.read(context);
-    final apartments = _sortedApartments(appState.adminRepository.apartments);
+    final blockNames = <String, String>{
+      for (final b in appState.adminRepository.blocks) b.id: b.name.trim(),
+    };
+    final apartments = _sortedApartments(
+      appState.adminRepository.apartments,
+      blockNames,
+    );
     if (apartments.isEmpty) {
       showMessage(
         context,
@@ -316,10 +395,36 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       return;
     }
 
+    final occupantsByApt = <String, List<String>>{};
+    for (final other in appState.adminRepository.users) {
+      if (other.id == user.id || !other.isActive) continue;
+      final aptId = other.apartmentId?.trim() ?? '';
+      if (aptId.isEmpty) continue;
+      occupantsByApt.putIfAbsent(aptId, () => []).add(
+            other.fullName.trim().isNotEmpty
+                ? other.fullName.trim()
+                : other.email,
+          );
+    }
+
     String selectedKey =
         (user.apartmentId != null && user.apartmentId!.trim().isNotEmpty)
             ? user.apartmentId!.trim()
             : _noApartmentValue;
+    if (selectedKey == _noApartmentValue &&
+        (user.requestedDoorNumber?.trim().isNotEmpty ?? false)) {
+      final reqDoor = user.requestedDoorNumber!.trim().toLowerCase();
+      final reqBlockId = user.requestedBlockId?.trim() ?? '';
+      for (final apt in apartments) {
+        final doorMatch = apt.doorNumber.trim().toLowerCase() == reqDoor;
+        final blockMatch =
+            reqBlockId.isEmpty || apt.blockId.trim() == reqBlockId;
+        if (doorMatch && blockMatch) {
+          selectedKey = apt.id;
+          break;
+        }
+      }
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -341,13 +446,21 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     subtitle: Text('Personel, görevli veya boş kayıtlar için'),
                   ),
                   const Divider(height: 8),
-                  ...apartments.map(
-                    (apt) => RadioListTile<String>(
+                  ...apartments.map((apt) {
+                    final bName = blockNames[apt.blockId] ?? '';
+                    final titleText = bName.isNotEmpty
+                        ? '$bName • Daire No: ${apt.doorNumber}'
+                        : 'Daire No: ${apt.doorNumber}';
+                    final occ = occupantsByApt[apt.id] ?? const [];
+                    final occText = occ.isNotEmpty
+                        ? ' • Dolu: ${occ.join(', ')}'
+                        : ' • Boş';
+                    return RadioListTile<String>(
                       value: apt.id,
-                      title: Text('Daire No: ${apt.doorNumber}'),
-                      subtitle: Text('Kat ${apt.floor}'),
-                    ),
-                  ),
+                      title: Text(titleText),
+                      subtitle: Text('Kat ${apt.floor}$occText'),
+                    );
+                  }),
                 ],
               ),
             ),
@@ -376,15 +489,41 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               : null;
       if (newApartmentId == currentApartmentId) return;
 
+      var allowOccupied = false;
+      if (newApartmentId != null) {
+        final existingOccupants = occupantsByApt[newApartmentId] ?? const [];
+        if (existingOccupants.isNotEmpty) {
+          final proceed = await showConfirmDialog(
+            context,
+            title: 'Daire Zaten Dolu',
+            message:
+                'Bu dairede zaten kayıtlı kullanıcı var (${existingOccupants.join(', ')}). Aynı daireye ikinci kullanıcı atamak istiyor musunuz?',
+            confirmText: 'Yine de Ata',
+          );
+          if (!proceed || !mounted) return;
+          allowOccupied = true;
+        }
+      }
+
       try {
-        await appState.adminRepository.assignApartment(user.id, newApartmentId);
+        await appState.adminRepository.assignApartment(
+          user.id,
+          newApartmentId,
+          allowOccupied: allowOccupied,
+        );
         final apt = _findApartment(apartments, newApartmentId);
+        final bName = apt != null ? (blockNames[apt.blockId] ?? '') : '';
+        final aptLabel = apt == null
+            ? ''
+            : (bName.isNotEmpty
+                ? '$bName Daire No ${apt.doorNumber} (Kat ${apt.floor})'
+                : 'Daire No ${apt.doorNumber} (Kat ${apt.floor})');
         await appState.notificationRepository.notifyUserSafe(
           siteId: user.siteId,
           userId: user.id,
           title: apt != null ? 'Daire Atamanız Yapıldı' : 'Daire Atamanız Kaldırıldı',
           body: apt != null
-              ? 'Hesabınız Daire No ${apt.doorNumber} (Kat ${apt.floor}) ile ilişkilendirildi.'
+              ? 'Hesabınız $aptLabel ile ilişkilendirildi.'
               : 'Hesabınızdaki daire eşleştirmesi yönetici tarafından kaldırıldı.',
           type: 'system',
         );
@@ -392,7 +531,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
           showMessage(
             context,
             apt != null
-                ? '${user.fullName} → Daire No ${apt.doorNumber} olarak güncellendi.'
+                ? '${user.fullName} → $aptLabel olarak güncellendi.'
                 : '${user.fullName} daire ataması kaldırıldı.',
           );
         }
@@ -447,9 +586,12 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
     final users = adminRepo.users;
     final apartments = adminRepo.apartments;
-    final pendingCount = users.where((u) => !u.isApproved).length;
+    final blockNames = <String, String>{
+      for (final b in adminRepo.blocks) b.id: b.name.trim(),
+    };
+    final pendingCount = users.where((u) => !u.isApproved && u.isActive).length;
     final inactiveCount = users.where((u) => !u.isActive).length;
-    final filteredUsers = _filterUsers(users, apartments);
+    final filteredUsers = _filterUsers(users, apartments, blockNames);
 
     return Scaffold(
       appBar: AppBar(
@@ -571,10 +713,47 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               ? user.fullName.trim()
               : 'İsimsiz Kullanıcı';
 
+          final adminRepo = AppScope.of(context).adminRepository;
+          final allUsers = adminRepo.users;
+          final blockNames = <String, String>{
+            for (final b in adminRepo.blocks) b.id: b.name.trim(),
+          };
+          final aptBlockName =
+              apartment != null ? (blockNames[apartment.blockId] ?? '') : '';
+          final reqBlockText = (user.requestedBlockName ?? '').trim().isNotEmpty
+              ? user.requestedBlockName!.trim()
+              : (blockNames[user.requestedBlockId ?? ''] ?? '');
+          final reqDoorText = (user.requestedDoorNumber ?? '').trim();
+          final reqBlockId = (user.requestedBlockId ?? '').trim();
+          final hasDuplicateRequest = apartment == null &&
+              user.roleId == 'resident' &&
+              reqDoorText.isNotEmpty &&
+              allUsers.any((other) {
+                if (other.id == user.id || !other.isActive) return false;
+                final otherAptId = (other.apartmentId ?? '').trim();
+                final sameReq = otherAptId.isEmpty &&
+                    (other.requestedDoorNumber ?? '').trim().toLowerCase() ==
+                        reqDoorText.toLowerCase() &&
+                    (other.requestedBlockId ?? '').trim() == reqBlockId;
+                final matchesOccupied = otherAptId.isNotEmpty &&
+                    apartments.any((a) =>
+                        a.id == otherAptId &&
+                        a.doorNumber.trim().toLowerCase() ==
+                            reqDoorText.toLowerCase() &&
+                        (reqBlockId.isEmpty ||
+                            a.blockId.trim() == reqBlockId));
+                return sameReq || matchesOccupied;
+              });
+
           final apartmentText = apartment != null
-              ? 'Daire: No ${apartment.doorNumber} • Kat ${apartment.floor}'
+              ? (aptBlockName.isNotEmpty
+                  ? 'Daire: $aptBlockName • No ${apartment.doorNumber} • Kat ${apartment.floor}'
+                  : 'Daire: No ${apartment.doorNumber} • Kat ${apartment.floor}')
               : user.roleId == 'resident'
-                  ? 'Daire: Henüz atanmadı'
+                  ? (reqDoorText.isNotEmpty
+                      ? 'Talep: ${reqBlockText.isNotEmpty ? '$reqBlockText • ' : ''}Daire No $reqDoorText'
+                          '${hasDuplicateRequest ? ' (⚠ Çakışan kayıt var)' : ''}'
+                      : 'Daire: Henüz atanmadı')
                   : 'Daire: Atanmamış (Personel / Görevli)';
 
           final apartmentColor = apartment != null
@@ -645,7 +824,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                               label: 'Onay Bekliyor',
                               color: Colors.orange,
                             ),
-                          ] else if (!user.isActive) ...[
+                          ],
+                          if (!user.isActive) ...[
                             const SizedBox(height: 6),
                             const StatusChip(
                               label: 'Pasif',
@@ -667,12 +847,20 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                           ),
                         ),
                       ),
-                      TextButton.icon(
-                        key: Key('assign_apartment_button_${user.id}'),
-                        onPressed: () => _showApartmentDialog(user),
-                        icon: const Icon(Icons.door_front_door_outlined, size: 18),
-                        label: Text(apartment != null ? 'Daire Değiştir' : 'Daire Ata'),
-                      ),
+                      if (user.roleId == 'resident' ||
+                          user.roleId == 'admin' ||
+                          apartment != null)
+                        TextButton.icon(
+                          key: Key('assign_apartment_button_${user.id}'),
+                          onPressed: () => _showApartmentDialog(user),
+                          icon: const Icon(
+                            Icons.door_front_door_outlined,
+                            size: 18,
+                          ),
+                          label: Text(
+                            apartment != null ? 'Daire Değiştir' : 'Daire Ata',
+                          ),
+                        ),
                     ],
                   ),
                   if (!isSelf) ...[

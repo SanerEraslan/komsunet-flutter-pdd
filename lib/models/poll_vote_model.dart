@@ -9,6 +9,7 @@ class PollVoteModel {
   final String apartmentId;
   final String optionId;
   final DateTime votedAt;
+  final bool counted;
 
   const PollVoteModel({
     required this.id,
@@ -18,6 +19,7 @@ class PollVoteModel {
     required this.apartmentId,
     required this.optionId,
     required this.votedAt,
+    this.counted = false,
   });
 
   factory PollVoteModel.fromMap(Map<String, dynamic> map, String id) {
@@ -29,6 +31,7 @@ class PollVoteModel {
       apartmentId: map['apartmentId'] as String? ?? '',
       optionId: map['optionId'] as String? ?? '',
       votedAt: (map['votedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      counted: map['counted'] as bool? ?? false,
     );
   }
 
@@ -39,5 +42,6 @@ class PollVoteModel {
         'apartmentId': apartmentId,
         'optionId': optionId,
         'votedAt': Timestamp.fromDate(votedAt),
+        'counted': counted,
       };
 }

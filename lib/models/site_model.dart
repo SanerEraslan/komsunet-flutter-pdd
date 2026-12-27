@@ -19,7 +19,7 @@ class SiteModel {
     required this.name,
     required this.address,
     required this.city,
-    this.isActive = true,
+    this.isActive = false,
     this.plan = 'standard',
     this.maxApartments = 100,
     this.maxUsers = 300,
@@ -32,6 +32,23 @@ class SiteModel {
     final expiresAt = subscriptionExpiresAt;
     if (expiresAt == null) return false;
     return DateTime.now().isAfter(expiresAt);
+  }
+
+  bool get isAccessible => isActive && !isSubscriptionExpired;
+
+  int? get daysUntilSubscriptionExpiry {
+    final expiresAt = subscriptionExpiresAt;
+    if (expiresAt == null) return null;
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final expiryDay = DateTime.utc(expiresAt.year, expiresAt.month, expiresAt.day);
+    return expiryDay.difference(today).inDays;
+  }
+
+  bool get isSubscriptionExpiringSoon {
+    if (!isActive || isSubscriptionExpired) return false;
+    final days = daysUntilSubscriptionExpiry;
+    return days != null && days >= 0 && days <= 7;
   }
 
   String get planLabel {
@@ -53,7 +70,7 @@ class SiteModel {
       name: map['name'] as String? ?? '',
       address: map['address'] as String? ?? '',
       city: map['city'] as String? ?? '',
-      isActive: map['isActive'] as bool? ?? true,
+      isActive: map['isActive'] as bool? ?? false,
       plan: map['plan'] as String? ?? 'standard',
       maxApartments: (map['maxApartments'] as num?)?.toInt() ?? 100,
       maxUsers: (map['maxUsers'] as num?)?.toInt() ?? 300,

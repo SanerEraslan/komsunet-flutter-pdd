@@ -202,8 +202,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     final siteId = _selectedSiteId;
     if (siteId == null ||
-        !adminRepo.sites.any((s) => s.id == siteId && s.isActive)) {
-      showMessage(context, 'Lütfen aktif bir site seçiniz.', isError: true);
+        !adminRepo.sites.any((s) => s.id == siteId && s.isAccessible)) {
+      showMessage(
+        context,
+        'Lütfen aktif ve lisansı geçerli bir site seçiniz.',
+        isError: true,
+      );
       return;
     }
 
@@ -240,6 +244,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         phone: phone,
         siteId: siteId,
         apartmentId: null,
+        requestedBlockId: block?.id,
+        requestedBlockName: block?.name,
+        requestedDoorNumber: doorNumber.isNotEmpty ? doorNumber : null,
         roleId: roleId,
       );
       if (!mounted || !authRepo.isAuthenticated) return;
@@ -266,7 +273,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (mounted) {
         showMessage(
           context,
-          'Kaydınız alındı. Yönetici onayından ve daire atamasından sonra hesabınız aktif olacaktır.',
+          _requiresApartmentInfo
+              ? 'Kaydınız alındı. Yönetici onayından ve daire atamasından sonra hesabınız aktif olacaktır.'
+              : 'Kaydınız alındı. Yönetici onayından sonra hesabınız aktif olacaktır.',
         );
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
@@ -288,7 +297,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     final List<SiteModel> sites = adminRepo.sites
-        .where((s) => s.isActive)
+        .where((s) => s.isAccessible)
         .toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     final effectiveSiteId =
@@ -330,7 +339,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               ),
                               const SizedBox(height: 12),
                               Text(
-                                'Kayıt olunabilecek aktif bir site bulunamadı.',
+                                'Kayıt olunabilecek aktif ve lisansı geçerli bir site bulunamadı.',
                                 style: textTheme.titleMedium,
                                 textAlign: TextAlign.center,
                               ),
@@ -658,7 +667,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                           Icons.door_front_door_outlined,
                                         ),
                                         helperText:
-                                            'Yöneticiye iletilir; onayda daireniz atanır.',
+                                            'Başvurunuza kaydedilir; blok/daire çakışması onay sırasında kontrol edilir.',
                                       ),
                                     ),
                                   ],

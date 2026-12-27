@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/announcement_model.dart';
@@ -22,6 +23,7 @@ class CommunityRepository extends ChangeNotifier {
   List<FacilityModel> _facilities = [];
   List<ReservationModel> _reservations = [];
   String? _loadedSiteId;
+  String? _loadedUserId;
   bool _isLoading = false;
   String? _error;
 
@@ -72,6 +74,7 @@ class CommunityRepository extends ChangeNotifier {
   Future<void> clear() async {
     _loadGeneration++;
     _loadedSiteId = null;
+    _loadedUserId = null;
     _announcements = [];
     _polls = [];
     _pollVotes = [];
@@ -83,12 +86,21 @@ class CommunityRepository extends ChangeNotifier {
     await _cancelSubscriptions();
   }
 
-  Future<void> loadAll(String siteId) async {
+  Future<void> loadAll(String siteId, {String? userId}) async {
     final trimmedSiteId = siteId.trim();
     if (trimmedSiteId.isEmpty) {
       await clear();
       return;
     }
+
+    String? effectiveUserId = userId?.trim();
+    if ((effectiveUserId == null || effectiveUserId.isEmpty) &&
+        _firestoreOverride == null) {
+      effectiveUserId = FirebaseAuth.instance.currentUser?.uid;
+    }
+    final uid = (effectiveUserId != null && effectiveUserId.isNotEmpty)
+        ? effectiveUserId
+        : null;
 
     final gen = ++_loadGeneration;
     if (_loadedSiteId != trimmedSiteId) {
@@ -98,6 +110,10 @@ class CommunityRepository extends ChangeNotifier {
       _facilities = [];
       _reservations = [];
       _loadedSiteId = trimmedSiteId;
+      _loadedUserId = uid;
+    } else if (_loadedUserId != uid) {
+      _pollVotes = [];
+      _loadedUserId = uid;
     }
 
     _isLoading = true;
@@ -159,19 +175,28 @@ class CommunityRepository extends ChangeNotifier {
           onError: (Object e) => handleError('polls', e),
         );
 
-    _pollVotesSub = _firestore
-        .collection('poll_votes')
-        .where('siteId', isEqualTo: trimmedSiteId)
-        .snapshots()
-        .listen(
-          (snap) => handleSnapshot(
-            'pollVotes',
-            () => _pollVotes = snap.docs
-                .map((d) => PollVoteModel.fromMap(d.data(), d.id))
-                .toList(),
-          ),
-          onError: (Object e) => handleError('pollVotes', e),
-        );
+    if (uid == null) {
+      _pollVotes = [];
+      loadedStreams.add('pollVotes');
+      if (loadedStreams.length >= 5) {
+        _isLoading = false;
+      }
+    } else {
+      _pollVotesSub = _firestore
+          .collection('poll_votes')
+          .where('siteId', isEqualTo: trimmedSiteId)
+          .where('userId', isEqualTo: uid)
+          .snapshots()
+          .listen(
+            (snap) => handleSnapshot(
+              'pollVotes',
+              () => _pollVotes = snap.docs
+                  .map((d) => PollVoteModel.fromMap(d.data(), d.id))
+                  .toList(),
+            ),
+            onError: (Object e) => handleError('pollVotes', e),
+          );
+    }
 
     _facilitiesSub = _firestore
         .collection('facilities')
@@ -215,7 +240,19 @@ class CommunityRepository extends ChangeNotifier {
   bool hasUserVoted(String pollId, String userId) =>
       getUserVote(pollId, userId) != null;
 
+  PollModel? _findPoll(String pollId) {
+    for (final p in _polls) {
+      if (p.id == pollId) return p;
+    }
+    return null;
+  }
+
   Map<String, int> getVoteCountsForPoll(String pollId) {
+    final poll = _findPoll(pollId);
+    if (poll != null &&
+        (poll.optionCounts.isNotEmpty || poll.totalVotes > 0)) {
+      return Map<String, int>.from(poll.optionCounts);
+    }
     final counts = <String, int>{};
     for (final v in _pollVotes) {
       if (v.pollId != pollId) continue;
@@ -225,6 +262,12 @@ class CommunityRepository extends ChangeNotifier {
   }
 
   int getTotalVotesForPoll(String pollId) {
+    final poll = _findPoll(pollId);
+    if (poll != null &&
+        (poll.totalVotes > 0 || poll.optionCounts.isNotEmpty)) {
+      if (poll.totalVotes > 0) return poll.totalVotes;
+      return poll.optionCounts.values.fold(0, (acc, v) => acc + v);
+    }
     var total = 0;
     for (final v in _pollVotes) {
       if (v.pollId == pollId) total++;
@@ -254,44 +297,130 @@ class CommunityRepository extends ChangeNotifier {
   }
 
   Future<void> votePoll(PollVoteModel vote) async {
-    if (vote.id.trim().isEmpty) {
+    final voteId = vote.id.trim();
+    final pollId = vote.pollId.trim();
+    final optionId = vote.optionId.trim();
+    final userId = vote.userId.trim();
+    if (voteId.isEmpty ||
+        pollId.isEmpty ||
+        optionId.isEmpty ||
+        userId.isEmpty) {
+      throw const RepositoryException('Geçersiz oy bilgisi.');
+    }
+    if (optionId.length > 128) {
+      throw const RepositoryException('Geçersiz anket seçeneği.');
+    }
+    if (voteId != '${pollId}_$userId') {
       throw const RepositoryException('Geçersiz oy kimliği.');
     }
-    PollModel? poll;
-    for (final p in _polls) {
-      if (p.id == vote.pollId) {
-        poll = p;
-        break;
-      }
-    }
-    if (poll != null) {
-      if (!poll.isActive) {
-        throw const RepositoryException('Bu anket oylamaya kapatılmıştır.');
-      }
-      if (poll.expiresAt.isBefore(DateTime.now())) {
-        throw const RepositoryException(
-          'Bu anketin oy kullanma süresi dolmuştur.',
-        );
-      }
-    }
     if (_pollVotes.any(
-      (v) =>
-          v.id == vote.id ||
-          (vote.userId.isNotEmpty &&
-              v.pollId == vote.pollId &&
-              v.userId == vote.userId),
+      (v) => v.id == voteId || (v.pollId == pollId && v.userId == userId),
     )) {
       throw const RepositoryException('Bu ankette zaten oy kullandınız.');
     }
 
     final gen = _loadGeneration;
-    await _firestore.collection('poll_votes').doc(vote.id).set(vote.toMap());
+    final voteRef = _firestore.collection('poll_votes').doc(voteId);
+    final pollRef = _firestore.collection('polls').doc(pollId);
+
+    Map<String, int> updatedCounts = {};
+    int updatedTotal = 0;
+
+    await _firestore.runTransaction((tx) async {
+      final voteSnap = await tx.get(voteRef);
+      if (voteSnap.exists) {
+        throw const RepositoryException('Bu ankette zaten oy kullandınız.');
+      }
+
+      final pollSnap = await tx.get(pollRef);
+      final pollData = pollSnap.data();
+      if (!pollSnap.exists || pollData == null) {
+        throw const RepositoryException('Anket bulunamadı.');
+      }
+
+      final isActive = pollData['isActive'] as bool? ?? false;
+      if (!isActive) {
+        throw const RepositoryException('Bu anket oylamaya kapatılmıştır.');
+      }
+
+      final expiresAt = (pollData['expiresAt'] as Timestamp?)?.toDate();
+      if (expiresAt != null && expiresAt.isBefore(DateTime.now())) {
+        throw const RepositoryException(
+          'Bu anketin oy kullanma süresi dolmuştur.',
+        );
+      }
+
+      if (pollData['siteId'] != vote.siteId) {
+        throw const RepositoryException('Bu anket sitenize ait değil.');
+      }
+
+      final rawOptions = pollData['options'];
+      if (rawOptions is List && rawOptions.isNotEmpty) {
+        final isValidOption = rawOptions.any(
+          (opt) => opt is Map && opt['id'] == optionId,
+        );
+        if (!isValidOption) {
+          throw const RepositoryException('Geçersiz anket seçeneği.');
+        }
+      }
+
+      final rawCounts = pollData['optionCounts'];
+      final newCounts = <String, int>{};
+      if (rawCounts is Map) {
+        rawCounts.forEach((key, value) {
+          if (key is String && value is num) {
+            newCounts[key] = value.toInt();
+          }
+        });
+      }
+      final currentTotal = pollData['totalVotes'] is num
+          ? (pollData['totalVotes'] as num).toInt()
+          : 0;
+
+      newCounts[optionId] = (newCounts[optionId] ?? 0) + 1;
+      final newTotal = currentTotal + 1;
+
+      updatedCounts = newCounts;
+      updatedTotal = newTotal;
+
+      final votePayload = <String, dynamic>{
+        ...vote.toMap(),
+        'counted': true,
+      };
+
+      tx.set(voteRef, votePayload);
+      tx.update(pollRef, {
+        'optionCounts': newCounts,
+        'totalVotes': newTotal,
+      });
+    });
 
     if (_isDisposed || gen != _loadGeneration) return;
-    if (!_pollVotes.any((v) => v.id == vote.id)) {
-      _pollVotes = [..._pollVotes, vote];
-      _safeNotify();
+
+    final savedVote = PollVoteModel(
+      id: voteId,
+      pollId: pollId,
+      siteId: vote.siteId,
+      userId: userId,
+      apartmentId: vote.apartmentId,
+      optionId: optionId,
+      votedAt: vote.votedAt,
+      counted: true,
+    );
+    if (!_pollVotes.any((v) => v.id == voteId)) {
+      _pollVotes = [..._pollVotes, savedVote];
     }
+    _polls = _polls
+        .map(
+          (p) => p.id == pollId
+              ? p.copyWith(
+                  optionCounts: updatedCounts,
+                  totalVotes: updatedTotal,
+                )
+              : p,
+        )
+        .toList();
+    _safeNotify();
   }
 
   Future<void> createFacility(FacilityModel model) async {
@@ -388,12 +517,17 @@ class CommunityRepository extends ChangeNotifier {
   }
 
   Future<List<ReservationModel>> _fetchFacilityReservations(
-    String facilityId,
-  ) async {
-    final snap = await _firestore
+    String facilityId, {
+    String? siteId,
+  }) async {
+    var query = _firestore
         .collection('reservations')
-        .where('facilityId', isEqualTo: facilityId)
-        .get();
+        .where('facilityId', isEqualTo: facilityId);
+    final trimmedSiteId = siteId?.trim() ?? '';
+    if (trimmedSiteId.isNotEmpty) {
+      query = query.where('siteId', isEqualTo: trimmedSiteId);
+    }
+    final snap = await query.get();
     return snap.docs
         .map((d) => ReservationModel.fromMap(d.data(), d.id))
         .toList();
@@ -420,7 +554,10 @@ class CommunityRepository extends ChangeNotifier {
       );
     }
 
-    final latest = await _fetchFacilityReservations(facility.id);
+    final latest = await _fetchFacilityReservations(
+      facility.id,
+      siteId: facility.siteId,
+    );
     final used = _sumGuests(
       latest,
       facilityId: facility.id,

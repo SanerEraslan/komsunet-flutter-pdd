@@ -74,7 +74,9 @@ class _MaintenanceListScreenState extends State<MaintenanceListScreen> {
 
     if (force) setState(() => _isRefreshing = true);
     final apartmentFilter = authRepo.isResident ? user.apartmentId : null;
-    final assignedFilter = authRepo.isStaff ? user.id : null;
+    final assignedFilter =
+        (authRepo.isStaff || authRepo.isGuard) ? user.id : null;
+    final hasUserApt = user.apartmentId?.trim().isNotEmpty ?? false;
     try {
       await Future.wait([
         repo.loadRequests(
@@ -82,8 +84,10 @@ class _MaintenanceListScreenState extends State<MaintenanceListScreen> {
           apartmentId: apartmentFilter,
           assignedTo: assignedFilter,
         ),
-        if (appState.adminRepository.apartments.isEmpty && authRepo.isResident)
-          appState.adminRepository.loadApartmentById(user.apartmentId ?? '')
+        if (appState.adminRepository.apartments.isEmpty &&
+            authRepo.isResident &&
+            hasUserApt)
+          appState.adminRepository.loadApartmentById(user.apartmentId!.trim())
         else if (appState.adminRepository.apartments.isEmpty)
           appState.adminRepository.loadApartments(user.siteId),
         if (authRepo.isAdmin && appState.adminRepository.users.isEmpty)
@@ -111,17 +115,12 @@ class _MaintenanceListScreenState extends State<MaintenanceListScreen> {
 
     if (authRepo.isResident) {
       final hasApartment =
-          user.apartmentId != null && user.apartmentId!.isNotEmpty;
-      return list
-          .where(
-            (r) =>
-                r.createdBy == user.id ||
-                (hasApartment && r.apartmentId == user.apartmentId),
-          )
-          .toList();
+          user.apartmentId != null && user.apartmentId!.trim().isNotEmpty;
+      if (!hasApartment) return const [];
+      return list.where((r) => r.apartmentId == user.apartmentId).toList();
     }
 
-    if (authRepo.isStaff) {
+    if (authRepo.isStaff || authRepo.isGuard) {
       return list.where((r) => r.assignedTo == user.id).toList();
     }
 
@@ -248,9 +247,9 @@ class _MaintenanceListScreenState extends State<MaintenanceListScreen> {
     final apartments = appState.adminRepository.apartments;
     final users = appState.adminRepository.users;
     final user = authRepo.currentUser;
-    final canCreate = authRepo.isResident || authRepo.isAdmin;
     final hasApartment =
-        user?.apartmentId != null && user!.apartmentId!.isNotEmpty;
+        user?.apartmentId != null && user!.apartmentId!.trim().isNotEmpty;
+    final canCreate = authRepo.isAdmin || (authRepo.isResident && hasApartment);
 
     final roleScopedAll = _applyRoleScope(maintenanceRepo.requests);
     final trimmedQuery = _searchQuery.trim();
@@ -289,6 +288,7 @@ class _MaintenanceListScreenState extends State<MaintenanceListScreen> {
       ),
       floatingActionButton: canCreate
           ? FloatingActionButton.extended(
+              heroTag: 'create_maintenance_fab',
               key: const Key('create_maintenance_fab'),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -499,7 +499,7 @@ class _MaintenanceListScreenState extends State<MaintenanceListScreen> {
                                           ),
                                           const SizedBox(height: 6),
                                           Text(
-                                            '${req.category} •${DateFormatter.formatDate(req.createdAt)}'
+                                            '${req.category} • ${DateFormatter.formatDate(req.createdAt)}'
                                             '${apartment != null ? ' • Daire ${apartment.doorNumber}' : ''}',
                                             style: textTheme.bodySmall
                                                 ?.copyWith(
@@ -530,12 +530,12 @@ class _MaintenanceListScreenState extends State<MaintenanceListScreen> {
                                               if (authRepo.isAdmin)
                                                 Text(
                                                   assignedStaff != null
-                                                      ? 'Personel: ${assignedStaff.fullName}'
+                                                      ? '${assignedStaff.roleId == 'guard' ? 'Güvenlik' : 'Personel'}: ${assignedStaff.fullName}'
                                                       : (req.assignedTo !=
                                                                   null &&
                                                               req.assignedTo!
                                                                   .isNotEmpty)
-                                                          ? 'Personel atandı'
+                                                          ? 'Görevli atandı'
                                                           : 'Atama bekliyor',
                                                   style: textTheme.bodySmall
                                                       ?.copyWith(

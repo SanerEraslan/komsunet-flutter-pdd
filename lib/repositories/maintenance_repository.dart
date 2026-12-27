@@ -103,10 +103,12 @@ class MaintenanceRepository extends ChangeNotifier {
     final query = normalizedAptId != null
         ? _firestore
             .collection('maintenance_requests')
+            .where('siteId', isEqualTo: trimmedSiteId)
             .where('apartmentId', isEqualTo: normalizedAptId)
         : normalizedAssignedTo != null
             ? _firestore
                 .collection('maintenance_requests')
+                .where('siteId', isEqualTo: trimmedSiteId)
                 .where('assignedTo', isEqualTo: normalizedAssignedTo)
             : _firestore
                 .collection('maintenance_requests')
@@ -135,12 +137,20 @@ class MaintenanceRepository extends ChangeNotifier {
     await _firestore.collection('maintenance_requests').add(model.toMap());
   }
 
-  Future<List<MaintenanceLogModel>> fetchLogs(String requestId) async {
-    if (requestId.trim().isEmpty) return [];
-    final snap = await _firestore
+  Future<List<MaintenanceLogModel>> fetchLogs(
+    String requestId, {
+    String? siteId,
+  }) async {
+    final trimmedReqId = requestId.trim();
+    if (trimmedReqId.isEmpty) return [];
+    final resolvedSiteId = _resolveSiteId(trimmedReqId, siteId);
+    var query = _firestore
         .collection('maintenance_logs')
-        .where('requestId', isEqualTo: requestId)
-        .get();
+        .where('requestId', isEqualTo: trimmedReqId);
+    if (resolvedSiteId.isNotEmpty) {
+      query = query.where('siteId', isEqualTo: resolvedSiteId);
+    }
+    final snap = await query.get();
     final logs = snap.docs
         .map((d) => MaintenanceLogModel.fromMap(d.data(), d.id))
         .toList();
@@ -155,13 +165,35 @@ class MaintenanceRepository extends ChangeNotifier {
     return fallback ?? 'open';
   }
 
+  String _resolveSiteId(String requestId, String? fallback) {
+    final trimmed = fallback?.trim() ?? '';
+    if (trimmed.isNotEmpty) return trimmed;
+    for (final req in _requests) {
+      if (req.id == requestId && req.siteId.trim().isNotEmpty) {
+        return req.siteId.trim();
+      }
+    }
+    return '';
+  }
+
   Future<void> assignStaff({
     required String requestId,
     required String staffId,
     required String actorId,
+    String? siteId,
     String? previousStatus,
+    String? assigneeRole,
+    String? assigneeName,
   }) async {
+    final resolvedSiteId = _resolveSiteId(requestId, siteId);
     final prevStatus = _resolvePreviousStatus(requestId, previousStatus);
+    final roleLabel = assigneeRole == 'guard'
+        ? 'Güvenlik görevlisi'
+        : 'Teknik personel';
+    final cleanAssigneeName = assigneeName?.trim() ?? '';
+    final logNote = cleanAssigneeName.isNotEmpty
+        ? '$roleLabel atandı: $cleanAssigneeName.'
+        : '$roleLabel atandı.';
     final now = DateTime.now();
     final batch = _firestore.batch();
     final reqRef = _firestore.collection('maintenance_requests').doc(requestId);
@@ -175,11 +207,12 @@ class MaintenanceRepository extends ChangeNotifier {
       logRef,
       MaintenanceLogModel(
         id: logRef.id,
+        siteId: resolvedSiteId,
         requestId: requestId,
         actorId: actorId,
         previousStatus: prevStatus,
         newStatus: 'assigned',
-        note: 'Teknik personel atandı.',
+        note: logNote,
         createdAt: now,
       ).toMap(),
     );
@@ -191,8 +224,10 @@ class MaintenanceRepository extends ChangeNotifier {
     required String newStatus,
     required String actorId,
     required String note,
+    String? siteId,
     String? previousStatus,
   }) async {
+    final resolvedSiteId = _resolveSiteId(requestId, siteId);
     final prevStatus = _resolvePreviousStatus(requestId, previousStatus);
     final cleanNote =
         note.trim().isEmpty ? 'Durum güncellendi.' : note.trim();
@@ -208,6 +243,7 @@ class MaintenanceRepository extends ChangeNotifier {
       logRef,
       MaintenanceLogModel(
         id: logRef.id,
+        siteId: resolvedSiteId,
         requestId: requestId,
         actorId: actorId,
         previousStatus: prevStatus,

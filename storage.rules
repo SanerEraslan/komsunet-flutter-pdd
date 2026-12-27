@@ -1,0 +1,103 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasSafeUid() {
+      return isSignedIn() && request.auth.uid.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    function userDocData() {
+      let doc = firestore.get(/databases/(default)/documents/users/$(request.auth.uid));
+      return (doc != null && doc.data != null) ? doc.data : null;
+    }
+
+    function isSuperAdmin() {
+      let data = userDocData();
+      return isSignedIn()
+        && data != null
+        && data.get('isActive', false) == true
+        && data.get('roleId', '') == 'super_admin';
+    }
+
+    function isSameSite(siteId) {
+      let data = userDocData();
+      return isSignedIn()
+        && data != null
+        && data.get('isActive', false) == true
+        && data.get('isApproved', false) == true
+        && data.get('siteId', '') == siteId;
+    }
+
+    function isSiteAdmin(siteId) {
+      let data = userDocData();
+      return isSignedIn()
+        && data != null
+        && data.get('isActive', false) == true
+        && data.get('isApproved', false) == true
+        && data.get('siteId', '') == siteId
+        && data.get('roleId', '') == 'admin';
+    }
+
+    function isOwnerFileName(fileName) {
+      return hasSafeUid()
+        && fileName.matches('^' + request.auth.uid + '_[A-Za-z0-9_-]+\\.[A-Za-z0-9]+$');
+    }
+
+    function isOwnerMetadata() {
+      return isSignedIn()
+        && resource != null
+        && resource.metadata != null
+        && resource.metadata.get('uploadedBy', '') == request.auth.uid;
+    }
+
+    function isValidReceipt() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('^(image/(jpeg|png|webp|heic)|application/pdf)$');
+    }
+
+    function isValidImage() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('^image/(jpeg|png|webp|heic)$');
+    }
+
+    // Ödeme dekontları: sites/{siteId}/receipts/{uid}_{duesId}_{timestamp}.{ext}
+    match /sites/{siteId}/receipts/{fileName} {
+      allow read: if isSuperAdmin()
+        || isSiteAdmin(siteId)
+        || (isSameSite(siteId) && (isOwnerFileName(fileName) || isOwnerMetadata()));
+      allow create: if isSameSite(siteId)
+        && isOwnerFileName(fileName)
+        && fileName.matches('^[A-Za-z0-9_-]+\\.(jpg|jpeg|png|webp|heic|pdf)$')
+        && isValidReceipt();
+      allow update: if false;
+      allow delete: if isSuperAdmin()
+        || isSiteAdmin(siteId)
+        || (isSameSite(siteId) && (isOwnerFileName(fileName) || isOwnerMetadata()));
+    }
+
+    // Arıza fotoğrafları: sites/{siteId}/maintenance/{uid}_{timestamp}_{index}.{ext}
+    match /sites/{siteId}/maintenance/{fileName} {
+      allow read: if isSuperAdmin() || isSameSite(siteId);
+      allow create: if isSameSite(siteId)
+        && isOwnerFileName(fileName)
+        && fileName.matches('^[A-Za-z0-9_-]+\\.(jpg|jpeg|png|webp|heic)$')
+        && isValidImage();
+      allow update: if false;
+      allow delete: if isSuperAdmin()
+        || isSiteAdmin(siteId)
+        || (isSameSite(siteId) && (isOwnerFileName(fileName) || isOwnerMetadata()));
+    }
+
+    // Diğer tüm yollar varsayılan olarak kapalı
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

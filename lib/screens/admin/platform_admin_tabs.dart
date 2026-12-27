@@ -57,12 +57,15 @@ class PlatformBadgeChip extends StatelessWidget {
         children: [
           Icon(icon, size: 15, color: foregroundColor),
           const SizedBox(width: 5),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: foregroundColor,
-                  fontWeight: FontWeight.w600,
-                ),
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: foregroundColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
           ),
         ],
       ),
@@ -73,14 +76,16 @@ class PlatformBadgeChip extends StatelessWidget {
 Future<void> showCreateInviteDialog(BuildContext context) async {
   final appState = AppScope.read(context);
   final activeSites = appState.adminRepository.sites
-      .where((s) => s.isActive)
+      .where((s) => s.isAccessible)
       .toList()
     ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
   if (activeSites.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Davet kodu üretmek için önce aktif bir site ekleyin.'),
+        content: Text(
+          'Davet kodu üretmek için önce aktif ve lisansı geçerli bir site ekleyin.',
+        ),
       ),
     );
     return;
@@ -161,15 +166,17 @@ Future<void> showSendAnnouncementDialog(BuildContext context) async {
       actorId: actor?.id ?? '',
       actorName: actor?.fullName ?? actor?.email ?? '',
     );
-    for (final siteId in form.targetSiteIds) {
-      await appState.notificationRepository.notifyRoleSafe(
-        siteId: siteId,
-        targetRole: 'admin',
-        title: '[Platform] ${form.title}',
-        body: form.body,
-        type: 'system',
-      );
-    }
+    await Future.wait(
+      form.targetSiteIds.map(
+        (siteId) => appState.notificationRepository.notifyRoleSafe(
+          siteId: siteId,
+          targetRole: 'admin',
+          title: '[Platform] ${form.title}',
+          body: form.body,
+          type: 'system',
+        ),
+      ),
+    );
     if (!context.mounted) return;
     messenger.showSnackBar(
       SnackBar(
@@ -660,6 +667,7 @@ class _CreateInviteDialogState extends State<_CreateInviteDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _siteId,
               decoration: const InputDecoration(
                 labelText: 'Site',
@@ -824,7 +832,11 @@ class _SendAnnouncementDialogState extends State<_SendAnnouncementDialog> {
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: Text(site.name),
+                    title: Text(
+                      site.isActive && !site.isAccessible
+                          ? '${site.name} (Lisansı Doldu)'
+                          : site.name,
+                    ),
                     value: _selectedIds.contains(site.id),
                     onChanged: (checked) {
                       setState(() {

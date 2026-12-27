@@ -459,6 +459,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (appState.authRepository.currentSite?.isSubscriptionExpiringSoon ==
+            true) ...[
+          Builder(
+            builder: (context) {
+              final site = appState.authRepository.currentSite!;
+              final days = site.daysUntilSubscriptionExpiry ?? 0;
+              final expiryText = site.subscriptionExpiresAt != null
+                  ? DateFormatter.formatDate(site.subscriptionExpiresAt!)
+                  : '';
+              return Card(
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                margin: const EdgeInsets.only(bottom: 12),
+                child: ListTile(
+                  leading: Icon(
+                    Icons.event_outlined,
+                    color: Theme.of(context).colorScheme.onTertiaryContainer,
+                  ),
+                  title: Text(
+                    days == 0
+                        ? 'Site lisansı bugün sona eriyor'
+                        : 'Site lisansı $days gün sonra sona eriyor',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.onTertiaryContainer,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'Bitiş tarihi: $expiryText. Kesinti yaşamamak için platform yönetimiyle iletişime geçiniz.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onTertiaryContainer,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
         _buildGrid(
           context,
           [
@@ -743,7 +780,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildGuardDashboard(BuildContext context) {
     final appState = AppScope.of(context);
     final apartments = appState.adminRepository.apartments;
+    final blockNames = <String, String>{
+      for (final b in appState.adminRepository.blocks) b.id: b.name.trim(),
+    };
     final users = appState.adminRepository.users;
+    final currentUserId = appState.authRepository.currentUser?.id ?? '';
+    final assignedTasks = appState.maintenanceRepository.requests
+        .where(
+          (r) =>
+              r.assignedTo == currentUserId &&
+              r.status != 'resolved' &&
+              r.status != 'cancelled',
+        )
+        .toList();
     final announcements = _sortedAnnouncements(
       appState.communityRepository.announcements,
     ).take(5).toList();
@@ -762,7 +811,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     List<UserModel> residentsOf(String apartmentId) {
       return users
-          .where((u) => u.isApproved && u.apartmentId == apartmentId)
+          .where(
+            (u) => u.isApproved && u.isActive && u.apartmentId == apartmentId,
+          )
           .toList();
     }
 
@@ -840,7 +891,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         contentPadding: EdgeInsets.zero,
                         leading:
                             const Icon(Icons.check_circle, color: Colors.green),
-                        title: Text('Daire No: ${apt.doorNumber}'),
+                        title: Text(
+                          (blockNames[apt.blockId] ?? '').isNotEmpty
+                              ? '${blockNames[apt.blockId]} • Daire No: ${apt.doorNumber}'
+                              : 'Daire No: ${apt.doorNumber}',
+                        ),
                         subtitle: Text(
                           'Kat ${apt.floor} • Kayıtlı Araç'
                           '${residentSummary.isNotEmpty ? '\n$residentSummary' : ''}',
@@ -855,6 +910,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       subtitle: Text('Misafir araç olabilir, teyit alınız.'),
                     ),
                 ],
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.assignment_outlined),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Atanan Görevler',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    Text(
+                      '${assignedTasks.length} aktif',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (assignedTasks.isEmpty)
+                  const Text('Üzerinizde açık görev bulunmuyor.')
+                else
+                  ...assignedTasks.take(3).map((task) {
+                    final statusText = switch (task.status) {
+                      'assigned' => 'Atandı',
+                      'in_progress' => 'İşlemde',
+                      _ => 'Açık',
+                    };
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '• ${task.title} ($statusText)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }),
               ],
             ),
           ),

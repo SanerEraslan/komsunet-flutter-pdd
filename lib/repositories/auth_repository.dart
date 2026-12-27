@@ -40,6 +40,11 @@ class AuthRepository extends ChangeNotifier {
     return _currentSite?.isActive ?? true;
   }
 
+  bool get isCurrentSiteSubscriptionExpired {
+    if (isSuperAdmin) return false;
+    return _currentSite?.isSubscriptionExpired ?? false;
+  }
+
   AuthRepository({AuthService? authService, FirebaseFirestore? firestore})
       : _authService = authService ?? AuthService(),
         _firestoreOverride = firestore;
@@ -146,6 +151,9 @@ class AuthRepository extends ChangeNotifier {
     required String phone,
     required String siteId,
     String? apartmentId,
+    String? requestedBlockId,
+    String? requestedBlockName,
+    String? requestedDoorNumber,
     String roleId = 'resident',
   }) async {
     final trimmedEmail = email.trim();
@@ -180,6 +188,21 @@ class AuthRepository extends ChangeNotifier {
               apartmentId.trim().isNotEmpty
           ? apartmentId.trim()
           : null;
+      final normalizedReqBlockId = allowedRole == 'resident' &&
+              requestedBlockId != null &&
+              requestedBlockId.trim().isNotEmpty
+          ? requestedBlockId.trim()
+          : null;
+      final normalizedReqBlockName = allowedRole == 'resident' &&
+              requestedBlockName != null &&
+              requestedBlockName.trim().isNotEmpty
+          ? requestedBlockName.trim()
+          : null;
+      final normalizedReqDoorNumber = allowedRole == 'resident' &&
+              requestedDoorNumber != null &&
+              requestedDoorNumber.trim().isNotEmpty
+          ? requestedDoorNumber.trim()
+          : null;
 
       final cred = await _authService.registerWithEmail(
         email: trimmedEmail,
@@ -201,6 +224,9 @@ class AuthRepository extends ChangeNotifier {
         roleId: allowedRole,
         siteId: trimmedSiteId,
         apartmentId: normalizedApartmentId,
+        requestedBlockId: normalizedReqBlockId,
+        requestedBlockName: normalizedReqBlockName,
+        requestedDoorNumber: normalizedReqDoorNumber,
         isApproved: false,
         isActive: true,
         createdAt: DateTime.now(),
@@ -270,76 +296,86 @@ class AuthRepository extends ChangeNotifier {
 
       final inviteRef =
           _firestore.collection('admin_invites').doc(normalizedCode);
-      final inviteDoc = await inviteRef.get();
-      if (_isDisposed || gen != _authGeneration) return;
+      final userRef = _firestore.collection('users').doc(uid);
 
-      final inviteData = inviteDoc.data();
-      if (!inviteDoc.exists || inviteData == null) {
-        throw const RepositoryException(
-          'Kurulum kodu bulunamadı. Lütfen kodu kontrol ediniz.',
+      final txResult = await _firestore.runTransaction((tx) async {
+        final inviteDoc = await tx.get(inviteRef);
+        final inviteData = inviteDoc.data();
+        if (!inviteDoc.exists || inviteData == null) {
+          throw const RepositoryException(
+            'Kurulum kodu bulunamadı. Lütfen kodu kontrol ediniz.',
+          );
+        }
+
+        final invite = AdminInviteModel.fromMap(inviteData, inviteDoc.id);
+        if (invite.roleId != 'admin') {
+          throw const RepositoryException(
+            'Bu kurulum kodu yönetici kaydı için geçerli değil.',
+          );
+        }
+        if (invite.used) {
+          throw const RepositoryException(
+            'Bu kurulum kodu daha önce kullanılmış.',
+          );
+        }
+        if (invite.revoked) {
+          throw const RepositoryException('Bu kurulum kodu iptal edilmiş.');
+        }
+        if (invite.isExpired) {
+          throw const RepositoryException(
+            'Bu kurulum kodunun geçerlilik süresi dolmuş.',
+          );
+        }
+
+        final siteRef = _firestore.collection('sites').doc(invite.siteId);
+        final siteDoc = await tx.get(siteRef);
+        final siteData = siteDoc.data();
+        if (!siteDoc.exists || siteData == null) {
+          throw const RepositoryException('Koda bağlı site bulunamadı.');
+        }
+        final site = SiteModel.fromMap(siteData, siteDoc.id);
+        if (!site.isActive) {
+          throw const RepositoryException(
+            'Bu kurulum koduna bağlı site şu anda pasif durumdadır.',
+          );
+        }
+        if (site.isSubscriptionExpired) {
+          throw const RepositoryException(
+            'Bu kurulum koduna bağlı sitenin abonelik süresi dolmuş.',
+          );
+        }
+
+        final now = DateTime.now();
+        final user = UserModel(
+          id: uid,
+          email: trimmedEmail,
+          fullName: trimmedName,
+          phone: trimmedPhone,
+          roleId: 'admin',
+          siteId: invite.siteId,
+          apartmentId: null,
+          isApproved: true,
+          isActive: true,
+          createdAt: now,
         );
-      }
 
-      final invite = AdminInviteModel.fromMap(inviteData, inviteDoc.id);
-      if (invite.used) {
-        throw const RepositoryException(
-          'Bu kurulum kodu daha önce kullanılmış.',
-        );
-      }
-      if (invite.revoked) {
-        throw const RepositoryException('Bu kurulum kodu iptal edilmiş.');
-      }
-      if (invite.isExpired) {
-        throw const RepositoryException(
-          'Bu kurulum kodunun geçerlilik süresi dolmuş.',
-        );
-      }
+        final userData = {
+          ...user.toMap(),
+          'inviteCode': normalizedCode,
+        };
 
-      final siteDoc =
-          await _firestore.collection('sites').doc(invite.siteId).get();
-      if (_isDisposed || gen != _authGeneration) return;
-      final siteData = siteDoc.data();
-      if (!siteDoc.exists || siteData == null) {
-        throw const RepositoryException('Koda bağlı site bulunamadı.');
-      }
-      final site = SiteModel.fromMap(siteData, siteDoc.id);
-      if (!site.isActive) {
-        throw const RepositoryException(
-          'Bu kurulum koduna bağlı site şu anda pasif durumdadır.',
-        );
-      }
-
-      final now = DateTime.now();
-      final user = UserModel(
-        id: uid,
-        email: trimmedEmail,
-        fullName: trimmedName,
-        phone: trimmedPhone,
-        roleId: 'admin',
-        siteId: invite.siteId,
-        apartmentId: null,
-        isApproved: true,
-        isActive: true,
-        createdAt: now,
-      );
-
-      final userData = {
-        ...user.toMap(),
-        'inviteCode': normalizedCode,
-      };
-
-      final batch = _firestore.batch();
-      batch.set(_firestore.collection('users').doc(uid), userData);
-      batch.update(inviteRef, {
-        'used': true,
-        'usedBy': uid,
-        'usedAt': Timestamp.fromDate(now),
+        tx.set(userRef, userData);
+        tx.update(inviteRef, {
+          'used': true,
+          'usedBy': uid,
+          'usedAt': Timestamp.fromDate(now),
+        });
+        return (user: user, site: site);
       });
-      await batch.commit();
       if (_isDisposed || gen != _authGeneration) return;
 
-      _currentUser = user;
-      _currentSite = site;
+      _currentUser = txResult.user;
+      _currentSite = txResult.site;
     } catch (e) {
       if (_isDisposed || gen != _authGeneration) return;
       final uidToDelete = createdAuthUid;

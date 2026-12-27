@@ -195,13 +195,27 @@ class StorageService {
     return value.substring(0, cut);
   }
 
-  SettableMetadata _buildMetadata(String contentType, String fileName) {
-    final safeName = _baseName(fileName);
+  SettableMetadata _buildMetadata(
+    String contentType,
+    String fileName, {
+    String? uploadedBy,
+  }) {
+    final safeName =
+        _baseName(fileName).replaceAll(RegExp(r'[\r\n\t]+'), ' ').trim();
+    final metadata = <String, String>{};
+    if (safeName.isNotEmpty) {
+      metadata['originalFileName'] = _truncateSafe(safeName, 120);
+    }
+    final cleanOwner = uploadedBy?.trim() ?? '';
+    if (cleanOwner.isNotEmpty) {
+      metadata['uploadedBy'] = _sanitizeSegment(
+        cleanOwner,
+        fieldLabel: 'kullanıcı',
+      );
+    }
     return SettableMetadata(
       contentType: contentType,
-      customMetadata: safeName.isNotEmpty
-          ? {'originalFileName': _truncateSafe(safeName, 120)}
-          : null,
+      customMetadata: metadata.isNotEmpty ? metadata : null,
     );
   }
 
@@ -210,6 +224,7 @@ class StorageService {
     required String paymentId,
     required Uint8List bytes,
     required String fileName,
+    String? uploadedBy,
   }) async {
     _validateBytes(bytes, maxBytes: maxFileSizeBytes);
     final ext = _resolveExtension(
@@ -225,7 +240,11 @@ class StorageService {
     final ref = _storage.ref('sites/$safeSiteId/receipts/$safePaymentId.$ext');
     final task = await ref.putData(
       bytes,
-      _buildMetadata(_contentTypeForExtension(ext), fileName),
+      _buildMetadata(
+        _contentTypeForExtension(ext),
+        fileName,
+        uploadedBy: uploadedBy,
+      ),
     );
     return task.ref.getDownloadURL();
   }
@@ -236,6 +255,7 @@ class StorageService {
     required Uint8List bytes,
     required String fileName,
     int? index,
+    String? uploadedBy,
   }) async {
     _validateBytes(bytes, maxBytes: maxFileSizeBytes);
     if (index != null && index < 0) {
@@ -257,8 +277,23 @@ class StorageService {
         .ref('sites/$safeSiteId/maintenance/$safeRequestId$suffix.$ext');
     final task = await ref.putData(
       bytes,
-      _buildMetadata(_contentTypeForExtension(ext), fileName),
+      _buildMetadata(
+        _contentTypeForExtension(ext),
+        fileName,
+        uploadedBy: uploadedBy,
+      ),
     );
     return task.ref.getDownloadURL();
+  }
+
+  /// Firestore yazımı başarısız olursa yeni yüklenen dosyayı sessizce temizler.
+  Future<void> deleteByUrlSafe(String? url) async {
+    final trimmed = url?.trim() ?? '';
+    if (trimmed.isEmpty) return;
+    try {
+      await _storage.refFromURL(trimmed).delete();
+    } on Object {
+      // Asıl hata mesajını maskelememek için temizleme hatası yutulur.
+    }
   }
 }

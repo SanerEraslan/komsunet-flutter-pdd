@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 class MaintenanceLogModel {
   final String id;
+  final String siteId;
   final String requestId;
   final String actorId;
   final String previousStatus;
@@ -12,6 +13,7 @@ class MaintenanceLogModel {
 
   const MaintenanceLogModel({
     required this.id,
+    this.siteId = '',
     required this.requestId,
     required this.actorId,
     required this.previousStatus,
@@ -23,6 +25,7 @@ class MaintenanceLogModel {
   factory MaintenanceLogModel.fromMap(Map<String, dynamic> map, String id) {
     return MaintenanceLogModel(
       id: id,
+      siteId: map['siteId'] as String? ?? '',
       requestId: map['requestId'] as String? ?? '',
       actorId: map['actorId'] as String? ?? '',
       previousStatus: map['previousStatus'] as String? ?? '',
@@ -33,6 +36,7 @@ class MaintenanceLogModel {
   }
 
   Map<String, dynamic> toMap() => {
+        'siteId': siteId,
         'requestId': requestId,
         'actorId': actorId,
         'previousStatus': previousStatus,

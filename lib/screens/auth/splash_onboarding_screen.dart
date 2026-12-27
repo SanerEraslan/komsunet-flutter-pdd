@@ -11,7 +11,12 @@ import '../home/home_shell.dart';
 import 'login_screen.dart';
 import 'register_screen.dart';
 
-enum _AccountBlockReason { pendingApproval, suspended, siteSuspended }
+enum _AccountBlockReason {
+  pendingApproval,
+  suspended,
+  siteSuspended,
+  subscriptionExpired,
+}
 
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
@@ -48,6 +53,13 @@ class AuthGate extends StatelessWidget {
         return _AccountStatusScreen(
           user: user,
           reason: _AccountBlockReason.siteSuspended,
+          siteName: authRepo.currentSite?.name,
+        );
+      }
+      if (authRepo.isCurrentSiteSubscriptionExpired) {
+        return _AccountStatusScreen(
+          user: user,
+          reason: _AccountBlockReason.subscriptionExpired,
           siteName: authRepo.currentSite?.name,
         );
       }
@@ -118,6 +130,11 @@ class _AccountStatusScreenState extends State<_AccountStatusScreen> {
           );
         } else if (!authRepo.isCurrentSiteActive) {
           showMessage(context, 'Bağlı olduğunuz site hâlâ pasif görünüyor.');
+        } else if (authRepo.isCurrentSiteSubscriptionExpired) {
+          showMessage(
+            context,
+            'Bağlı olduğunuz sitenin lisans süresi dolmuş görünüyor.',
+          );
         }
       }
     } catch (e) {
@@ -178,6 +195,13 @@ class _AccountStatusScreenState extends State<_AccountStatusScreen> {
           Icons.hourglass_top_rounded,
           Colors.orange,
           Colors.orange.withAlpha(32),
+        ),
+      _AccountBlockReason.subscriptionExpired => (
+          'Site Lisans Süresi Doldu',
+          '${siteLabel}için tanımlanan abonelik süresi sona erdiğinden uygulama erişimi geçici olarak durdurulmuştur. Yenileme için platform desteğiyle iletişime geçiniz.',
+          Icons.event_busy_rounded,
+          colorScheme.error,
+          colorScheme.errorContainer,
         ),
     };
 

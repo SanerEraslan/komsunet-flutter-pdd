@@ -109,11 +109,21 @@ class _PaymentSubmitScreenState extends State<PaymentSubmitScreen> {
     final authRepo = appState.authRepository;
     final user = authRepo.currentUser;
     if (user == null || user.siteId.isEmpty || !authRepo.isAdmin) return;
-    await Future.wait([
-      appState.financeRepository.loadAll(user.siteId),
-      appState.adminRepository.loadApartments(user.siteId),
-      appState.adminRepository.loadUsers(user.siteId),
-    ]);
+    try {
+      await Future.wait([
+        appState.financeRepository.loadAll(user.siteId),
+        appState.adminRepository.loadApartments(user.siteId),
+        appState.adminRepository.loadUsers(user.siteId),
+      ]);
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+          context,
+          'Veriler yenilenemedi: ${_formatError(e)}',
+          isError: true,
+        );
+      }
+    }
   }
 
   void _setSelectedReceipt({
@@ -262,20 +272,37 @@ class _PaymentSubmitScreenState extends State<PaymentSubmitScreen> {
       return;
     }
 
+    if (!_isResubmit &&
+        appState.financeRepository.remainingForDues(dues, user.apartmentId!) <=
+            0) {
+      showMessage(
+        context,
+        'Bu aidat borcu tamamen ödenmiş görünüyor.',
+        isError: true,
+      );
+      return;
+    }
+
+    final amount = Validators.parseAmount(_amountController.text) ?? 0.0;
+    if (!amount.isFinite || amount <= 0) {
+      showMessage(context, 'Geçerli bir ödeme tutarı giriniz.', isError: true);
+      return;
+    }
+
     setState(() => _isSubmitting = true);
+    String? uploadedReceiptUrl;
+    var firestoreSaved = false;
     try {
-      String? uploadedReceiptUrl;
       if (_selectedReceiptBytes != null && _selectedReceiptName != null) {
         uploadedReceiptUrl = await _storageService.uploadPaymentReceipt(
           siteId: user.siteId,
           paymentId:
-              '${dues.id}_${user.id}_${DateTime.now().millisecondsSinceEpoch}',
+              '${user.id}_${dues.id}_${DateTime.now().millisecondsSinceEpoch}',
           bytes: _selectedReceiptBytes!,
           fileName: _selectedReceiptName!,
+          uploadedBy: user.id,
         );
       }
-
-      final amount = Validators.parseAmount(_amountController.text) ?? 0.0;
 
       if (_isResubmit) {
         final receiptParam =
@@ -300,6 +327,7 @@ class _PaymentSubmitScreenState extends State<PaymentSubmitScreen> {
         );
         await appState.financeRepository.submitPayment(payment);
       }
+      firestoreSaved = true;
 
       final senderSuffix =
           user.fullName.trim().isNotEmpty ? ' (${user.fullName.trim()})' : '';
@@ -322,6 +350,9 @@ class _PaymentSubmitScreenState extends State<PaymentSubmitScreen> {
         Navigator.of(context).pop();
       }
     } catch (e) {
+      if (!firestoreSaved && uploadedReceiptUrl != null) {
+        await _storageService.deleteByUrlSafe(uploadedReceiptUrl);
+      }
       if (mounted) showMessage(context, _formatError(e), isError: true);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);

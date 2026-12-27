@@ -382,6 +382,21 @@ class AdminRepository extends ChangeNotifier {
       throw const RepositoryException('Kat sayısı en az 1 olmalıdır.');
     }
 
+    final existingSnap = await _firestore
+        .collection('blocks')
+        .where('siteId', isEqualTo: trimmedSiteId)
+        .get();
+    final normalizedName = trimmedName.toLowerCase();
+    final duplicateExists = existingSnap.docs.any((d) {
+      final otherName = (d.data()['name'] as String? ?? '').trim().toLowerCase();
+      return otherName == normalizedName;
+    });
+    if (duplicateExists) {
+      throw RepositoryException(
+        '"$trimmedName" adlı blok bu sitede zaten kayıtlı.',
+      );
+    }
+
     final gen = _blocksGeneration;
     final docRef = _firestore.collection('blocks').doc();
     final block = BlockModel(
@@ -389,6 +404,7 @@ class AdminRepository extends ChangeNotifier {
       siteId: trimmedSiteId,
       name: trimmedName,
       floorCount: floorCount,
+      apartmentCount: 0,
       createdAt: DateTime.now(),
     );
     await docRef.set(block.toMap());
@@ -430,8 +446,36 @@ class AdminRepository extends ChangeNotifier {
       throw const RepositoryException('Kat sayısı en az 1 olmalıdır.');
     }
 
+    final blockRef = _firestore.collection('blocks').doc(trimmedId);
+    final blockDoc = await blockRef.get();
+    final blockData = blockDoc.data();
+    if (!blockDoc.exists || blockData == null) {
+      throw const RepositoryException('Blok bulunamadı.');
+    }
+    final resolvedSiteId = (siteId != null && siteId.trim().isNotEmpty)
+        ? siteId.trim()
+        : (blockData['siteId'] as String? ?? '').trim();
+    if (resolvedSiteId.isNotEmpty) {
+      final existingSnap = await _firestore
+          .collection('blocks')
+          .where('siteId', isEqualTo: resolvedSiteId)
+          .get();
+      final normalizedName = trimmedName.toLowerCase();
+      final duplicateExists = existingSnap.docs.any((d) {
+        if (d.id == trimmedId) return false;
+        final otherName =
+            (d.data()['name'] as String? ?? '').trim().toLowerCase();
+        return otherName == normalizedName;
+      });
+      if (duplicateExists) {
+        throw RepositoryException(
+          '"$trimmedName" adlı başka bir blok bu sitede zaten kayıtlı.',
+        );
+      }
+    }
+
     final gen = _blocksGeneration;
-    await _firestore.collection('blocks').doc(trimmedId).update({
+    await blockRef.update({
       'name': trimmedName,
       'floorCount': floorCount,
     });
@@ -439,13 +483,7 @@ class AdminRepository extends ChangeNotifier {
     _blocks = _blocks
         .map(
           (b) => b.id == trimmedId
-              ? BlockModel(
-                  id: b.id,
-                  siteId: b.siteId,
-                  name: trimmedName,
-                  floorCount: floorCount,
-                  createdAt: b.createdAt,
-                )
+              ? b.copyWith(name: trimmedName, floorCount: floorCount)
               : b,
         )
         .toList();
@@ -457,7 +495,7 @@ class AdminRepository extends ChangeNotifier {
       action: 'block_updated',
       targetType: 'block',
       targetId: trimmedId,
-      siteId: siteId,
+      siteId: resolvedSiteId,
       summary: '"$trimmedName" ($floorCount kat) bloku güncellendi.',
     );
   }
@@ -468,11 +506,48 @@ class AdminRepository extends ChangeNotifier {
     String? siteId,
     String? actorId,
     String? actorName,
+    bool checkApartmentsCollection = true,
   }) async {
     final trimmedId = blockId.trim();
     if (trimmedId.isEmpty) return;
+    final blockRef = _firestore.collection('blocks').doc(trimmedId);
+    final blockDoc = await blockRef.get();
+    final blockData = blockDoc.data();
+    if (!blockDoc.exists || blockData == null) return;
+
+    final docSiteId = (blockData['siteId'] as String? ?? '').trim();
+    final requestedSiteId = siteId?.trim() ?? '';
+    if (requestedSiteId.isNotEmpty &&
+        docSiteId.isNotEmpty &&
+        docSiteId != requestedSiteId) {
+      throw const RepositoryException('Seçilen blok bu siteye ait değil.');
+    }
+
+    final aptCount = (blockData['apartmentCount'] as num?)?.toInt() ?? 0;
+    if (aptCount > 0) {
+      throw RepositoryException(
+        'Bu blokta $aptCount kayıtlı daire var. Önce daireleri taşıyın veya silin.',
+      );
+    }
+
+    final resolvedSiteId =
+        requestedSiteId.isNotEmpty ? requestedSiteId : docSiteId;
+    if (checkApartmentsCollection && resolvedSiteId.isNotEmpty) {
+      final aptSnap = await _firestore
+          .collection('apartments')
+          .where('siteId', isEqualTo: resolvedSiteId)
+          .where('blockId', isEqualTo: trimmedId)
+          .limit(1)
+          .get();
+      if (aptSnap.docs.isNotEmpty) {
+        throw const RepositoryException(
+          'Bu blokta kayıtlı daireler bulunduğu için silinemez. Önce daireleri taşıyın veya silin.',
+        );
+      }
+    }
+
     final gen = _blocksGeneration;
-    await _firestore.collection('blocks').doc(trimmedId).delete();
+    await blockRef.delete();
     if (_isDisposed || gen != _blocksGeneration) return;
     _blocks = _blocks.where((b) => b.id != trimmedId).toList();
     _safeNotify();
@@ -483,7 +558,7 @@ class AdminRepository extends ChangeNotifier {
       action: 'block_deleted',
       targetType: 'block',
       targetId: trimmedId,
-      siteId: siteId,
+      siteId: resolvedSiteId,
       summary: '"${blockName ?? trimmedId}" bloku silindi.',
     );
   }
@@ -504,6 +579,246 @@ class AdminRepository extends ChangeNotifier {
     if (_isDisposed || gen != _apartmentsGeneration) return;
     _apartments =
         snap.docs.map((d) => ApartmentModel.fromMap(d.data(), d.id)).toList();
+    _safeNotify();
+  }
+
+  String _normalizeDoorKey(String doorNumber) =>
+      doorNumber.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  Future<ApartmentModel> createApartment({
+    required String siteId,
+    required String blockId,
+    required String doorNumber,
+    required int floor,
+  }) async {
+    final trimmedSiteId = siteId.trim();
+    final trimmedBlockId = blockId.trim();
+    final trimmedDoor = doorNumber.trim();
+    if (trimmedSiteId.isEmpty) {
+      throw const RepositoryException('Site bilgisi boş olamaz.');
+    }
+    if (trimmedBlockId.isEmpty) {
+      throw const RepositoryException('Lütfen bir blok seçiniz.');
+    }
+    if (trimmedDoor.isEmpty) {
+      throw const RepositoryException('Lütfen kapı numarasını giriniz.');
+    }
+
+    final siteDoc = await _firestore.collection('sites').doc(trimmedSiteId).get();
+    final siteData = siteDoc.data();
+    if (!siteDoc.exists || siteData == null) {
+      throw const RepositoryException('Site bulunamadı.');
+    }
+    final maxApartments = (siteData['maxApartments'] as num?)?.toInt() ?? 100;
+
+    final blockDoc =
+        await _firestore.collection('blocks').doc(trimmedBlockId).get();
+    final blockData = blockDoc.data();
+    if (!blockDoc.exists ||
+        blockData == null ||
+        (blockData['siteId'] as String? ?? '') != trimmedSiteId) {
+      throw const RepositoryException('Seçilen blok bu siteye ait değil.');
+    }
+
+    final existingSnap = await _firestore
+        .collection('apartments')
+        .where('siteId', isEqualTo: trimmedSiteId)
+        .get();
+    final totalInSite = existingSnap.docs.length;
+    if (totalInSite >= maxApartments) {
+      throw RepositoryException(
+        'Daire kotası dolu ($totalInSite / $maxApartments).',
+      );
+    }
+
+    final targetKey = _normalizeDoorKey(trimmedDoor);
+    var blockCount = 0;
+    for (final d in existingSnap.docs) {
+      final data = d.data();
+      if ((data['blockId'] as String? ?? '') == trimmedBlockId) {
+        blockCount++;
+        final existingKey =
+            _normalizeDoorKey(data['doorNumber'] as String? ?? '');
+        if (existingKey == targetKey) {
+          throw RepositoryException(
+            '"$trimmedDoor" numaralı daire bu blokta zaten mevcut.',
+          );
+        }
+      }
+    }
+
+    final genApts = _apartmentsGeneration;
+    final genBlocks = _blocksGeneration;
+    final genSites = _sitesGeneration;
+    final aptRef = _firestore.collection('apartments').doc();
+    final apartment = ApartmentModel(
+      id: aptRef.id,
+      siteId: trimmedSiteId,
+      blockId: trimmedBlockId,
+      doorNumber: trimmedDoor,
+      floor: floor,
+      createdAt: DateTime.now(),
+    );
+
+    final batch = _firestore.batch();
+    batch.set(aptRef, apartment.toMap());
+    batch.update(_firestore.collection('blocks').doc(trimmedBlockId), {
+      'apartmentCount': blockCount + 1,
+    });
+    batch.update(_firestore.collection('sites').doc(trimmedSiteId), {
+      'apartmentCount': totalInSite + 1,
+    });
+    await batch.commit();
+
+    if (!_isDisposed && genApts == _apartmentsGeneration) {
+      _apartments = [..._apartments, apartment];
+    }
+    if (!_isDisposed && genBlocks == _blocksGeneration) {
+      _blocks = _blocks
+          .map(
+            (b) => b.id == trimmedBlockId
+                ? b.copyWith(apartmentCount: blockCount + 1)
+                : b,
+          )
+          .toList();
+    }
+    if (!_isDisposed && genSites == _sitesGeneration) {
+      _sites = _sites
+          .map(
+            (s) => s.id == trimmedSiteId
+                ? s.copyWith(apartmentCount: totalInSite + 1)
+                : s,
+          )
+          .toList();
+    }
+    _safeNotify();
+    return apartment;
+  }
+
+  Future<void> deleteApartment({
+    required String siteId,
+    required String apartmentId,
+  }) async {
+    final trimmedSiteId = siteId.trim();
+    final trimmedApartmentId = apartmentId.trim();
+    if (trimmedSiteId.isEmpty || trimmedApartmentId.isEmpty) return;
+
+    final userSnap = await _firestore
+        .collection('users')
+        .where('siteId', isEqualTo: trimmedSiteId)
+        .where('apartmentId', isEqualTo: trimmedApartmentId)
+        .limit(1)
+        .get();
+    if (userSnap.docs.isNotEmpty) {
+      throw const RepositoryException(
+        'Bu daireye atanmış kullanıcı bulunduğu için silinemez. Önce daire atamasını kaldırın.',
+      );
+    }
+
+    final existingSnap = await _firestore
+        .collection('apartments')
+        .where('siteId', isEqualTo: trimmedSiteId)
+        .get();
+    final matching = existingSnap.docs.where((d) => d.id == trimmedApartmentId);
+    if (matching.isEmpty) return;
+    final targetDoc = matching.first;
+
+    final blockId = (targetDoc.data()['blockId'] as String? ?? '').trim();
+    final nextSiteCount =
+        existingSnap.docs.isNotEmpty ? existingSnap.docs.length - 1 : 0;
+    final nextBlockCount = existingSnap.docs
+        .where((d) =>
+            d.id != trimmedApartmentId &&
+            (d.data()['blockId'] as String? ?? '').trim() == blockId)
+        .length;
+
+    final genApts = _apartmentsGeneration;
+    final genBlocks = _blocksGeneration;
+    final genSites = _sitesGeneration;
+    final batch = _firestore.batch();
+    batch.delete(_firestore.collection('apartments').doc(trimmedApartmentId));
+    if (blockId.isNotEmpty) {
+      batch.update(_firestore.collection('blocks').doc(blockId), {
+        'apartmentCount': nextBlockCount,
+      });
+    }
+    batch.update(_firestore.collection('sites').doc(trimmedSiteId), {
+      'apartmentCount': nextSiteCount,
+    });
+    await batch.commit();
+
+    if (!_isDisposed && genApts == _apartmentsGeneration) {
+      _apartments =
+          _apartments.where((a) => a.id != trimmedApartmentId).toList();
+    }
+    if (!_isDisposed && genBlocks == _blocksGeneration && blockId.isNotEmpty) {
+      _blocks = _blocks
+          .map(
+            (b) => b.id == blockId
+                ? b.copyWith(apartmentCount: nextBlockCount)
+                : b,
+          )
+          .toList();
+    }
+    if (!_isDisposed && genSites == _sitesGeneration) {
+      _sites = _sites
+          .map(
+            (s) => s.id == trimmedSiteId
+                ? s.copyWith(apartmentCount: nextSiteCount)
+                : s,
+          )
+          .toList();
+    }
+    _safeNotify();
+  }
+
+  Future<void> syncApartmentCounts(String siteId) async {
+    final trimmedSiteId = siteId.trim();
+    if (trimmedSiteId.isEmpty) return;
+
+    final aptSnap = await _firestore
+        .collection('apartments')
+        .where('siteId', isEqualTo: trimmedSiteId)
+        .get();
+    final blockSnap = await _firestore
+        .collection('blocks')
+        .where('siteId', isEqualTo: trimmedSiteId)
+        .get();
+
+    final countsByBlock = <String, int>{};
+    for (final d in aptSnap.docs) {
+      final bId = (d.data()['blockId'] as String? ?? '').trim();
+      if (bId.isNotEmpty) {
+        countsByBlock[bId] = (countsByBlock[bId] ?? 0) + 1;
+      }
+    }
+
+    final batch = _firestore.batch();
+    batch.update(_firestore.collection('sites').doc(trimmedSiteId), {
+      'apartmentCount': aptSnap.docs.length,
+    });
+    for (final b in blockSnap.docs) {
+      batch.update(b.reference, {
+        'apartmentCount': countsByBlock[b.id] ?? 0,
+      });
+    }
+    await batch.commit();
+
+    if (_isDisposed) return;
+    _blocks = _blocks
+        .map(
+          (b) => b.siteId == trimmedSiteId
+              ? b.copyWith(apartmentCount: countsByBlock[b.id] ?? 0)
+              : b,
+        )
+        .toList();
+    _sites = _sites
+        .map(
+          (s) => s.id == trimmedSiteId
+              ? s.copyWith(apartmentCount: aptSnap.docs.length)
+              : s,
+        )
+        .toList();
     _safeNotify();
   }
 
@@ -594,9 +909,12 @@ class AdminRepository extends ChangeNotifier {
     }
     final currentRole =
         (data['roleId'] as String? ?? 'resident').trim().toLowerCase();
-    if (currentRole == 'staff' || currentRole == 'guard') {
+    final wasStaffOrGuard = data['everStaffOrGuard'] == true ||
+        currentRole == 'staff' ||
+        currentRole == 'guard';
+    if (wasStaffOrGuard) {
       throw const RepositoryException(
-        'Teknik personel ve güvenlik görevlileri site yöneticisi olarak atanamaz.',
+        'Teknik personel veya güvenlik geçmişi olan hesaplar site yöneticisi olarak atanamaz.',
       );
     }
     if (_isDisposed || gen != _usersGeneration) return;
@@ -643,15 +961,94 @@ class AdminRepository extends ChangeNotifier {
       throw const RepositoryException('Geçersiz rol seçimi.');
     }
     final gen = _usersGeneration;
-    await _firestore.collection('users').doc(trimmedId).update({
+    final userRef = _firestore.collection('users').doc(trimmedId);
+    final doc = await userRef.get();
+    final data = doc.data();
+    if (!doc.exists || data == null) {
+      throw const RepositoryException('Kullanıcı bulunamadı.');
+    }
+    final currentRole =
+        (data['roleId'] as String? ?? 'resident').trim().toLowerCase();
+    final wasStaffOrGuard = data['everStaffOrGuard'] == true ||
+        currentRole == 'staff' ||
+        currentRole == 'guard';
+    final nextEverStaffOrGuard = wasStaffOrGuard ||
+        normalizedRole == 'staff' ||
+        normalizedRole == 'guard';
+    final shouldClearApartment =
+        normalizedRole == 'staff' || normalizedRole == 'guard';
+    final oldApartmentId = (data['apartmentId'] as String? ?? '').trim();
+    final userSiteId = (data['siteId'] as String? ?? '').trim();
+    final genApts = _apartmentsGeneration;
+    final batch = _firestore.batch();
+    batch.update(userRef, {
       'roleId': normalizedRole,
+      if (nextEverStaffOrGuard) 'everStaffOrGuard': true,
+      if (shouldClearApartment) 'apartmentId': null,
+      if (shouldClearApartment) 'requestedBlockId': null,
+      if (shouldClearApartment) 'requestedBlockName': null,
+      if (shouldClearApartment) 'requestedDoorNumber': null,
     });
+    String? clearedOldAptId;
+    var clearedOldOwner = false;
+    var clearedOldTenant = false;
+    if (shouldClearApartment && oldApartmentId.isNotEmpty) {
+      final oldAptRef = _firestore.collection('apartments').doc(oldApartmentId);
+      final oldAptDoc = await oldAptRef.get();
+      final oldAptData = oldAptDoc.data();
+      if (oldAptDoc.exists &&
+          oldAptData != null &&
+          userSiteId.isNotEmpty &&
+          (oldAptData['siteId'] as String? ?? '').trim() == userSiteId) {
+        final aptUpdates = <String, dynamic>{};
+        if ((oldAptData['ownerId'] as String? ?? '').trim() == trimmedId) {
+          aptUpdates['ownerId'] = null;
+          clearedOldOwner = true;
+        }
+        if ((oldAptData['tenantId'] as String? ?? '').trim() == trimmedId) {
+          aptUpdates['tenantId'] = null;
+          clearedOldTenant = true;
+        }
+        if (aptUpdates.isNotEmpty) {
+          batch.update(oldAptRef, aptUpdates);
+          clearedOldAptId = oldApartmentId;
+        }
+      }
+    }
+    if (_isDisposed || gen != _usersGeneration) return;
+    await batch.commit();
     if (_isDisposed || gen != _usersGeneration) return;
     _users = _users
         .map(
-          (u) => u.id == trimmedId ? u.copyWith(roleId: normalizedRole) : u,
+          (u) => u.id == trimmedId
+              ? u.copyWith(
+                  roleId: normalizedRole,
+                  everStaffOrGuard: nextEverStaffOrGuard,
+                  clearApartment: shouldClearApartment,
+                  clearRequestedApartment: shouldClearApartment,
+                )
+              : u,
         )
         .toList();
+    if (clearedOldAptId != null && genApts == _apartmentsGeneration) {
+      _apartments = _apartments
+          .map(
+            (a) => a.id == clearedOldAptId
+                ? ApartmentModel(
+                    id: a.id,
+                    siteId: a.siteId,
+                    blockId: a.blockId,
+                    doorNumber: a.doorNumber,
+                    floor: a.floor,
+                    ownerId: clearedOldOwner ? null : a.ownerId,
+                    tenantId: clearedOldTenant ? null : a.tenantId,
+                    licensePlates: a.licensePlates,
+                    createdAt: a.createdAt,
+                  )
+                : a,
+          )
+          .toList();
+    }
     _safeNotify();
 
     await _logAuditSafe(
@@ -691,26 +1088,65 @@ class AdminRepository extends ChangeNotifier {
 
     final gen = _usersGeneration;
     final userRef = _firestore.collection('users').doc(trimmedUserId);
-    if (normalizedRole == 'admin') {
-      final doc = await userRef.get();
-      final data = doc.data();
-      if (!doc.exists || data == null) {
-        throw const RepositoryException('Kullanıcı bulunamadı.');
-      }
-      final currentRole =
-          (data['roleId'] as String? ?? 'resident').trim().toLowerCase();
-      if (currentRole == 'staff' || currentRole == 'guard') {
-        throw const RepositoryException(
-          'Teknik personel ve güvenlik görevlileri site yöneticisi olarak atanamaz.',
-        );
-      }
-      if (_isDisposed || gen != _usersGeneration) return;
+    final doc = await userRef.get();
+    final data = doc.data();
+    if (!doc.exists || data == null) {
+      throw const RepositoryException('Kullanıcı bulunamadı.');
     }
-    await userRef.update({
+    final currentRole =
+        (data['roleId'] as String? ?? 'resident').trim().toLowerCase();
+    final wasStaffOrGuard = data['everStaffOrGuard'] == true ||
+        currentRole == 'staff' ||
+        currentRole == 'guard';
+    if (normalizedRole == 'admin' && wasStaffOrGuard) {
+      throw const RepositoryException(
+        'Teknik personel veya güvenlik geçmişi olan hesaplar site yöneticisi olarak atanamaz.',
+      );
+    }
+    final nextEverStaffOrGuard = wasStaffOrGuard ||
+        normalizedRole == 'staff' ||
+        normalizedRole == 'guard';
+    final oldApartmentId = (data['apartmentId'] as String? ?? '').trim();
+    final oldSiteId = (data['siteId'] as String? ?? '').trim();
+    final genApts = _apartmentsGeneration;
+    final batch = _firestore.batch();
+    batch.update(userRef, {
       'siteId': trimmedTargetSiteId,
       'apartmentId': null,
+      'requestedBlockId': null,
+      'requestedBlockName': null,
+      'requestedDoorNumber': null,
       'roleId': normalizedRole,
+      if (nextEverStaffOrGuard) 'everStaffOrGuard': true,
     });
+    String? clearedOldAptId;
+    var clearedOldOwner = false;
+    var clearedOldTenant = false;
+    if (oldApartmentId.isNotEmpty) {
+      final oldAptRef = _firestore.collection('apartments').doc(oldApartmentId);
+      final oldAptDoc = await oldAptRef.get();
+      final oldAptData = oldAptDoc.data();
+      if (oldAptDoc.exists &&
+          oldAptData != null &&
+          oldSiteId.isNotEmpty &&
+          (oldAptData['siteId'] as String? ?? '').trim() == oldSiteId) {
+        final aptUpdates = <String, dynamic>{};
+        if ((oldAptData['ownerId'] as String? ?? '').trim() == trimmedUserId) {
+          aptUpdates['ownerId'] = null;
+          clearedOldOwner = true;
+        }
+        if ((oldAptData['tenantId'] as String? ?? '').trim() == trimmedUserId) {
+          aptUpdates['tenantId'] = null;
+          clearedOldTenant = true;
+        }
+        if (aptUpdates.isNotEmpty) {
+          batch.update(oldAptRef, aptUpdates);
+          clearedOldAptId = oldApartmentId;
+        }
+      }
+    }
+    if (_isDisposed || gen != _usersGeneration) return;
+    await batch.commit();
     if (_isDisposed || gen != _usersGeneration) return;
     _users = _users
         .map(
@@ -718,11 +1154,32 @@ class AdminRepository extends ChangeNotifier {
               ? u.copyWith(
                   siteId: trimmedTargetSiteId,
                   roleId: normalizedRole,
+                  everStaffOrGuard: nextEverStaffOrGuard,
                   clearApartment: true,
+                  clearRequestedApartment: true,
                 )
               : u,
         )
         .toList();
+    if (clearedOldAptId != null && genApts == _apartmentsGeneration) {
+      _apartments = _apartments
+          .map(
+            (a) => a.id == clearedOldAptId
+                ? ApartmentModel(
+                    id: a.id,
+                    siteId: a.siteId,
+                    blockId: a.blockId,
+                    doorNumber: a.doorNumber,
+                    floor: a.floor,
+                    ownerId: clearedOldOwner ? null : a.ownerId,
+                    tenantId: clearedOldTenant ? null : a.tenantId,
+                    licensePlates: a.licensePlates,
+                    createdAt: a.createdAt,
+                  )
+                : a,
+          )
+          .toList();
+    }
     _safeNotify();
 
     await _logAuditSafe(
@@ -738,15 +1195,16 @@ class AdminRepository extends ChangeNotifier {
   }
 
   Future<void> approveUser(String userId, {required bool approved}) async {
-    if (userId.trim().isEmpty) return;
+    final trimmedId = userId.trim();
+    if (trimmedId.isEmpty) return;
     final gen = _usersGeneration;
     await _firestore
         .collection('users')
-        .doc(userId)
+        .doc(trimmedId)
         .update({'isApproved': approved});
     if (_isDisposed || gen != _usersGeneration) return;
     _users = _users
-        .map((u) => u.id == userId ? u.copyWith(isApproved: approved) : u)
+        .map((u) => u.id == trimmedId ? u.copyWith(isApproved: approved) : u)
         .toList();
     _safeNotify();
   }
@@ -759,15 +1217,16 @@ class AdminRepository extends ChangeNotifier {
     String? actorId,
     String? actorName,
   }) async {
-    if (userId.trim().isEmpty) return;
+    final trimmedId = userId.trim();
+    if (trimmedId.isEmpty) return;
     final gen = _usersGeneration;
     await _firestore
         .collection('users')
-        .doc(userId)
+        .doc(trimmedId)
         .update({'isActive': isActive});
     if (_isDisposed || gen != _usersGeneration) return;
     _users = _users
-        .map((u) => u.id == userId ? u.copyWith(isActive: isActive) : u)
+        .map((u) => u.id == trimmedId ? u.copyWith(isActive: isActive) : u)
         .toList();
     _safeNotify();
 
@@ -776,66 +1235,297 @@ class AdminRepository extends ChangeNotifier {
       actorName: actorName,
       action: isActive ? 'user_activated' : 'user_suspended',
       targetType: 'user',
-      targetId: userId,
+      targetId: trimmedId,
       siteId: siteId,
       summary: isActive
-          ? '"${userName ?? userId}" hesabı tekrar aktif edildi.'
-          : '"${userName ?? userId}" hesabı pasife alındı.',
+          ? '"${userName ?? trimmedId}" hesabı tekrar aktif edildi.'
+          : '"${userName ?? trimmedId}" hesabı pasife alındı.',
     );
   }
 
-  Future<void> assignRole(String userId, String roleId) async {
+  Future<void> assignRole(
+    String userId,
+    String roleId, {
+    bool syncApartmentOwnership = false,
+  }) async {
     final trimmedId = userId.trim();
     final normalizedRole = roleId.trim().toLowerCase();
     if (trimmedId.isEmpty || normalizedRole.isEmpty) return;
+    if (normalizedRole != 'resident' &&
+        normalizedRole != 'staff' &&
+        normalizedRole != 'guard' &&
+        normalizedRole != 'admin') {
+      throw const RepositoryException('Geçersiz rol seçimi.');
+    }
     final gen = _usersGeneration;
     final userRef = _firestore.collection('users').doc(trimmedId);
-    if (normalizedRole == 'admin') {
-      final doc = await userRef.get();
-      final data = doc.data();
-      if (!doc.exists || data == null) {
-        throw const RepositoryException('Kullanıcı bulunamadı.');
-      }
-      final currentRole =
-          (data['roleId'] as String? ?? 'resident').trim().toLowerCase();
-      if (currentRole == 'staff' || currentRole == 'guard') {
-        throw const RepositoryException(
-          'Teknik personel ve güvenlik görevlileri site yöneticisi olarak atanamaz.',
-        );
-      }
-      if (_isDisposed || gen != _usersGeneration) return;
+    final doc = await userRef.get();
+    final data = doc.data();
+    if (!doc.exists || data == null) {
+      throw const RepositoryException('Kullanıcı bulunamadı.');
     }
-    await userRef.update({'roleId': normalizedRole});
+    final currentRole =
+        (data['roleId'] as String? ?? 'resident').trim().toLowerCase();
+    final wasStaffOrGuard = data['everStaffOrGuard'] == true ||
+        currentRole == 'staff' ||
+        currentRole == 'guard';
+    if (normalizedRole == 'admin' && wasStaffOrGuard) {
+      throw const RepositoryException(
+        'Teknik personel veya güvenlik geçmişi olan hesaplar site yöneticisi olarak atanamaz.',
+      );
+    }
+    final nextEverStaffOrGuard = wasStaffOrGuard ||
+        normalizedRole == 'staff' ||
+        normalizedRole == 'guard';
+    final shouldClearApartment =
+        normalizedRole == 'staff' || normalizedRole == 'guard';
+    final oldApartmentId =
+        (data['apartmentId'] as String? ?? '').trim();
+    final userSiteId = (data['siteId'] as String? ?? '').trim();
+    final genApts = _apartmentsGeneration;
+    final batch = _firestore.batch();
+    batch.update(userRef, {
+      'roleId': normalizedRole,
+      if (nextEverStaffOrGuard) 'everStaffOrGuard': true,
+      if (shouldClearApartment) 'apartmentId': null,
+      if (shouldClearApartment) 'requestedBlockId': null,
+      if (shouldClearApartment) 'requestedBlockName': null,
+      if (shouldClearApartment) 'requestedDoorNumber': null,
+    });
+    String? clearedOldAptId;
+    bool clearedOldOwner = false;
+    bool clearedOldTenant = false;
+    if (shouldClearApartment &&
+        syncApartmentOwnership &&
+        oldApartmentId.isNotEmpty) {
+      final oldAptRef = _firestore.collection('apartments').doc(oldApartmentId);
+      final oldAptDoc = await oldAptRef.get();
+      final oldAptData = oldAptDoc.data();
+      if (oldAptDoc.exists &&
+          oldAptData != null &&
+          userSiteId.isNotEmpty &&
+          (oldAptData['siteId'] as String? ?? '').trim() == userSiteId) {
+        final aptUpdates = <String, dynamic>{};
+        if ((oldAptData['ownerId'] as String? ?? '').trim() == trimmedId) {
+          aptUpdates['ownerId'] = null;
+          clearedOldOwner = true;
+        }
+        if ((oldAptData['tenantId'] as String? ?? '').trim() == trimmedId) {
+          aptUpdates['tenantId'] = null;
+          clearedOldTenant = true;
+        }
+        if (aptUpdates.isNotEmpty) {
+          batch.update(oldAptRef, aptUpdates);
+          clearedOldAptId = oldApartmentId;
+        }
+      }
+    }
+    if (_isDisposed || gen != _usersGeneration) return;
+    await batch.commit();
     if (_isDisposed || gen != _usersGeneration) return;
     _users = _users
         .map(
-          (u) => u.id == trimmedId ? u.copyWith(roleId: normalizedRole) : u,
-        )
-        .toList();
-    _safeNotify();
-  }
-
-  Future<void> assignApartment(String userId, String? apartmentId) async {
-    if (userId.trim().isEmpty) return;
-    final normalized = (apartmentId != null && apartmentId.trim().isNotEmpty)
-        ? apartmentId.trim()
-        : null;
-    final gen = _usersGeneration;
-    await _firestore
-        .collection('users')
-        .doc(userId)
-        .update({'apartmentId': normalized});
-    if (_isDisposed || gen != _usersGeneration) return;
-    _users = _users
-        .map(
-          (u) => u.id == userId
+          (u) => u.id == trimmedId
               ? u.copyWith(
-                  apartmentId: normalized,
-                  clearApartment: normalized == null,
+                  roleId: normalizedRole,
+                  everStaffOrGuard: nextEverStaffOrGuard,
+                  clearApartment: shouldClearApartment,
+                  clearRequestedApartment: shouldClearApartment,
                 )
               : u,
         )
         .toList();
+    if (clearedOldAptId != null && genApts == _apartmentsGeneration) {
+      _apartments = _apartments
+          .map(
+            (a) => a.id == clearedOldAptId
+                ? ApartmentModel(
+                    id: a.id,
+                    siteId: a.siteId,
+                    blockId: a.blockId,
+                    doorNumber: a.doorNumber,
+                    floor: a.floor,
+                    ownerId: clearedOldOwner ? null : a.ownerId,
+                    tenantId: clearedOldTenant ? null : a.tenantId,
+                    licensePlates: a.licensePlates,
+                    createdAt: a.createdAt,
+                  )
+                : a,
+          )
+          .toList();
+    }
+    _safeNotify();
+  }
+
+  Future<void> assignApartment(
+    String userId,
+    String? apartmentId, {
+    bool allowOccupied = false,
+  }) async {
+    final trimmedUserId = userId.trim();
+    if (trimmedUserId.isEmpty) return;
+    final normalized = (apartmentId != null && apartmentId.trim().isNotEmpty)
+        ? apartmentId.trim()
+        : null;
+
+    final userRef = _firestore.collection('users').doc(trimmedUserId);
+    final userDoc = await userRef.get();
+    final userData = userDoc.data();
+    if (!userDoc.exists || userData == null) {
+      throw const RepositoryException('Kullanıcı bulunamadı.');
+    }
+
+    final userSiteId = (userData['siteId'] as String? ?? '').trim();
+    final userRole =
+        (userData['roleId'] as String? ?? 'resident').trim().toLowerCase();
+    final oldApartmentId = (userData['apartmentId'] as String? ?? '').trim();
+
+    if (normalized != null && (userRole == 'staff' || userRole == 'guard')) {
+      throw const RepositoryException(
+        'Teknik personel veya güvenlik görevlisine daire atanamaz.',
+      );
+    }
+
+    String? nextOwnerId;
+    String? nextTenantId;
+    bool updateNewApt = false;
+
+    if (normalized != null) {
+      final aptRef = _firestore.collection('apartments').doc(normalized);
+      final aptDoc = await aptRef.get();
+      final aptData = aptDoc.data();
+      if (!aptDoc.exists || aptData == null) {
+        throw const RepositoryException('Seçilen daire bulunamadı.');
+      }
+      if ((aptData['siteId'] as String? ?? '').trim() != userSiteId) {
+        throw const RepositoryException('Seçilen daire bu siteye ait değil.');
+      }
+
+      if (!allowOccupied) {
+        final occupantsSnap = await _firestore
+            .collection('users')
+            .where('siteId', isEqualTo: userSiteId)
+            .where('apartmentId', isEqualTo: normalized)
+            .get();
+        final otherOccupants = occupantsSnap.docs.where((d) {
+          final dData = d.data();
+          return d.id != trimmedUserId && dData['isActive'] != false;
+        }).toList();
+        if (otherOccupants.isNotEmpty) {
+          final names = otherOccupants
+              .map((d) => (d.data()['fullName'] as String? ?? '').trim())
+              .where((n) => n.isNotEmpty)
+              .join(', ');
+          throw RepositoryException(
+            'Bu dairede zaten kayıtlı kullanıcı var${names.isNotEmpty ? ' ($names)' : ''}.',
+          );
+        }
+      }
+
+      final curOwner = (aptData['ownerId'] as String?)?.trim();
+      final curTenant = (aptData['tenantId'] as String?)?.trim();
+      nextOwnerId = (curOwner != null && curOwner.isNotEmpty) ? curOwner : null;
+      nextTenantId =
+          (curTenant != null && curTenant.isNotEmpty) ? curTenant : null;
+      if (nextOwnerId == null || nextOwnerId == trimmedUserId) {
+        nextOwnerId = trimmedUserId;
+        updateNewApt = true;
+      } else if (nextTenantId == null || nextTenantId == trimmedUserId) {
+        nextTenantId = trimmedUserId;
+        updateNewApt = true;
+      }
+    }
+
+    final batch = _firestore.batch();
+    batch.update(userRef, {
+      'apartmentId': normalized,
+      if (normalized != null) 'requestedBlockId': null,
+      if (normalized != null) 'requestedBlockName': null,
+      if (normalized != null) 'requestedDoorNumber': null,
+    });
+
+    bool clearedOldOwner = false;
+    bool clearedOldTenant = false;
+    String? clearedOldAptId;
+    if (oldApartmentId.isNotEmpty && oldApartmentId != normalized) {
+      final oldAptRef = _firestore.collection('apartments').doc(oldApartmentId);
+      final oldAptDoc = await oldAptRef.get();
+      final oldAptData = oldAptDoc.data();
+      if (oldAptDoc.exists &&
+          oldAptData != null &&
+          (oldAptData['siteId'] as String? ?? '').trim() == userSiteId) {
+        final oldUpdates = <String, dynamic>{};
+        if ((oldAptData['ownerId'] as String? ?? '').trim() == trimmedUserId) {
+          oldUpdates['ownerId'] = null;
+          clearedOldOwner = true;
+        }
+        if ((oldAptData['tenantId'] as String? ?? '').trim() == trimmedUserId) {
+          oldUpdates['tenantId'] = null;
+          clearedOldTenant = true;
+        }
+        if (oldUpdates.isNotEmpty) {
+          batch.update(oldAptRef, oldUpdates);
+          clearedOldAptId = oldApartmentId;
+        }
+      }
+    }
+
+    if (normalized != null && updateNewApt) {
+      batch.update(_firestore.collection('apartments').doc(normalized), {
+        'ownerId': nextOwnerId,
+        'tenantId': nextTenantId,
+      });
+    }
+
+    final genUsers = _usersGeneration;
+    final genApts = _apartmentsGeneration;
+    await batch.commit();
+    if (_isDisposed) return;
+
+    if (genUsers == _usersGeneration) {
+      _users = _users
+          .map(
+            (u) => u.id == trimmedUserId
+                ? u.copyWith(
+                    apartmentId: normalized,
+                    clearApartment: normalized == null,
+                    clearRequestedApartment: normalized != null,
+                  )
+                : u,
+          )
+          .toList();
+    }
+    if (genApts == _apartmentsGeneration) {
+      _apartments = _apartments.map((a) {
+        if (clearedOldAptId != null && a.id == clearedOldAptId) {
+          return ApartmentModel(
+            id: a.id,
+            siteId: a.siteId,
+            blockId: a.blockId,
+            doorNumber: a.doorNumber,
+            floor: a.floor,
+            ownerId: clearedOldOwner ? null : a.ownerId,
+            tenantId: clearedOldTenant ? null : a.tenantId,
+            licensePlates: a.licensePlates,
+            createdAt: a.createdAt,
+          );
+        }
+        if (normalized != null && updateNewApt && a.id == normalized) {
+          return ApartmentModel(
+            id: a.id,
+            siteId: a.siteId,
+            blockId: a.blockId,
+            doorNumber: a.doorNumber,
+            floor: a.floor,
+            ownerId: nextOwnerId,
+            tenantId: nextTenantId,
+            licensePlates: a.licensePlates,
+            createdAt: a.createdAt,
+          );
+        }
+        return a;
+      }).toList();
+    }
     _safeNotify();
   }
 
@@ -1049,10 +1739,15 @@ class AdminRepository extends ChangeNotifier {
     bool reloadSingle = false,
   }) async {
     final trimmedApartmentId = apartmentId.trim();
-    if (trimmedApartmentId.isEmpty || plate.isEmpty) return;
+    final normalized =
+        plate.trim().toUpperCase().replaceAll(RegExp(r'\s+'), ' ');
+    final values = <String>{plate, normalized}
+        .where((v) => v.trim().isNotEmpty)
+        .toList();
+    if (trimmedApartmentId.isEmpty || values.isEmpty) return;
     final gen = _apartmentsGeneration;
     await _firestore.collection('apartments').doc(trimmedApartmentId).update({
-      'licensePlates': FieldValue.arrayRemove([plate]),
+      'licensePlates': FieldValue.arrayRemove(values),
     });
     if (_isDisposed || gen != _apartmentsGeneration) return;
     if (reloadSingle) {

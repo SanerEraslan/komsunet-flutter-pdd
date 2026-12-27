@@ -28,7 +28,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   String _sessionKeyFor(UserModel user) {
-    return '${user.id}\vert{}${user.siteId}|${user.roleId}\vert{}${user.apartmentId ?? ''}';
+    return '${user.id}|${user.siteId}|${user.roleId}|${user.apartmentId ?? ''}';
   }
 
   Future<void> _runSafe(Future<void> task, String label) async {
@@ -59,13 +59,15 @@ class _HomeShellState extends State<HomeShell> {
     final hasApartment =
         user.apartmentId != null && user.apartmentId!.trim().isNotEmpty;
     final apartmentFilter = authRepo.isResident ? user.apartmentId : null;
-    final assignedFilter = authRepo.isStaff ? user.id : null;
+    final assignedFilter =
+        (authRepo.isStaff || authRepo.isGuard) ? user.id : null;
 
     final shouldLoadFinance =
         hasSite && (authRepo.isAdmin || (authRepo.isResident && hasApartment));
     final shouldLoadMaintenance = hasSite &&
         (authRepo.isAdmin ||
             authRepo.isStaff ||
+            authRepo.isGuard ||
             (authRepo.isResident && hasApartment));
 
     await Future.wait<void>([
@@ -74,9 +76,9 @@ class _HomeShellState extends State<HomeShell> {
           appState.adminRepository.loadUsers(user.siteId),
           'users',
         ),
-      if (hasSite && authRepo.isResident)
+      if (hasSite && authRepo.isResident && hasApartment)
         _runSafe(
-          appState.adminRepository.loadApartmentById(user.apartmentId ?? ''),
+          appState.adminRepository.loadApartmentById(user.apartmentId!.trim()),
           'apartments',
         )
       else if (hasSite)
@@ -145,8 +147,7 @@ class _HomeShellState extends State<HomeShell> {
       _scheduledReloadKey = null;
     } else {
       final currentKey = _sessionKeyFor(user);
-      if (_lastLoadedSessionKey != null &&
-          _lastLoadedSessionKey != currentKey &&
+      if (_lastLoadedSessionKey != currentKey &&
           _scheduledReloadKey != currentKey) {
         _scheduledReloadKey = currentKey;
         WidgetsBinding.instance.addPostFrameCallback((_) => _loadInitialData());

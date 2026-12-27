@@ -63,8 +63,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (user == null) return;
     try {
       await Future.wait([
-        if (user.siteId.isNotEmpty && appState.authRepository.isResident)
-          appState.adminRepository.loadApartmentById(user.apartmentId ?? '')
+        if (user.siteId.isNotEmpty &&
+            appState.authRepository.isResident &&
+            (user.apartmentId?.trim().isNotEmpty ?? false))
+          appState.adminRepository.loadApartmentById(user.apartmentId!.trim())
         else if (user.siteId.isNotEmpty)
           appState.adminRepository.loadApartments(user.siteId),
         appState.notificationRepository.loadNotifications(
@@ -483,8 +485,10 @@ class _AddPlateDialogState extends State<_AddPlateDialog> {
     setState(() => _serverError = null);
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    final formattedPlate =
-        _controller.text.trim().toUpperCase().replaceAll(RegExp(r'\s+'), ' ');
+    final formattedPlate = _controller.text
+        .trim()
+        .toUpperCase()
+        .replaceAll(RegExp(r'[\s\-_]+'), ' ');
     setState(() => _isSaving = true);
     try {
       final appState = AppScope.read(context);

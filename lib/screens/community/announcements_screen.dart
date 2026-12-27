@@ -253,6 +253,7 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       ),
       floatingActionButton: isAdmin
           ? FloatingActionButton.extended(
+              heroTag: 'create_announcement_fab',
               key: const Key('create_announcement_fab'),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(

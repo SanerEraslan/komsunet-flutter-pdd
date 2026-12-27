@@ -6,6 +6,7 @@ class BlockModel {
   final String siteId;
   final String name;
   final int floorCount;
+  final int apartmentCount;
   final DateTime createdAt;
 
   const BlockModel({
@@ -13,6 +14,7 @@ class BlockModel {
     required this.siteId,
     required this.name,
     required this.floorCount,
+    this.apartmentCount = 0,
     required this.createdAt,
   });
 
@@ -22,6 +24,7 @@ class BlockModel {
       siteId: map['siteId'] as String? ?? '',
       name: map['name'] as String? ?? '',
       floorCount: (map['floorCount'] as num?)?.toInt() ?? 1,
+      apartmentCount: (map['apartmentCount'] as num?)?.toInt() ?? 0,
       createdAt: (map['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
   }
@@ -30,6 +33,22 @@ class BlockModel {
         'siteId': siteId,
         'name': name,
         'floorCount': floorCount,
+        'apartmentCount': apartmentCount,
         'createdAt': Timestamp.fromDate(createdAt),
       };
+
+  BlockModel copyWith({
+    String? name,
+    int? floorCount,
+    int? apartmentCount,
+  }) {
+    return BlockModel(
+      id: id,
+      siteId: siteId,
+      name: name ?? this.name,
+      floorCount: floorCount ?? this.floorCount,
+      apartmentCount: apartmentCount ?? this.apartmentCount,
+      createdAt: createdAt,
+    );
+  }
 }

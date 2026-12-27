@@ -176,6 +176,7 @@ class FinanceRepository extends ChangeNotifier {
     final paymentsQuery = normalizedAptId != null
         ? _firestore
             .collection('payments')
+            .where('siteId', isEqualTo: trimmedSiteId)
             .where('apartmentId', isEqualTo: normalizedAptId)
         : _firestore
             .collection('payments')
@@ -221,10 +222,29 @@ class FinanceRepository extends ChangeNotifier {
   }
 
   Future<void> createDuesDefinition(DuesDefinitionModel model) async {
+    if (model.siteId.trim().isEmpty) {
+      throw const RepositoryException('Site bilgisi boş olamaz.');
+    }
+    if (!model.amount.isFinite || model.amount <= 0) {
+      throw const RepositoryException('Aidat tutarı 0\'dan büyük olmalıdır.');
+    }
     await _firestore.collection('dues_definitions').add(model.toMap());
   }
 
   Future<void> submitPayment(PaymentModel model) async {
+    if (model.siteId.trim().isEmpty) {
+      throw const RepositoryException('Site bilgisi boş olamaz.');
+    }
+    if (!model.amount.isFinite || model.amount <= 0) {
+      throw const RepositoryException(
+        'Ödeme tutarı 0\'dan büyük olmalıdır.',
+      );
+    }
+    if (model.amount > 10000000) {
+      throw const RepositoryException(
+        'Ödeme tutarı en fazla 10.000.000 TL olabilir.',
+      );
+    }
     await _firestore.collection('payments').add(model.toMap());
   }
 
@@ -241,9 +261,14 @@ class FinanceRepository extends ChangeNotifier {
     }
 
     final submitAmount = amount ?? rejectedPayment.amount;
-    if (submitAmount <= 0) {
+    if (!submitAmount.isFinite || submitAmount <= 0) {
       throw const RepositoryException(
         'Ödeme tutarı 0\'dan büyük olmalıdır.',
+      );
+    }
+    if (submitAmount > 10000000) {
+      throw const RepositoryException(
+        'Ödeme tutarı en fazla 10.000.000 TL olabilir.',
       );
     }
 
@@ -286,17 +311,46 @@ class FinanceRepository extends ChangeNotifier {
     required String reviewerId,
     String? adminNote,
   }) async {
+    final trimmedId = paymentId.trim();
+    if (trimmedId.isEmpty) {
+      throw const RepositoryException('Geçersiz ödeme kimliği.');
+    }
+    if (status != 'approved' && status != 'rejected') {
+      throw const RepositoryException('Geçersiz ödeme durumu.');
+    }
     final trimmedNote = adminNote?.trim();
-    await _firestore.collection('payments').doc(paymentId).update({
-      'status': status,
-      'reviewedBy': reviewerId,
-      'adminNote':
-          (trimmedNote != null && trimmedNote.isNotEmpty) ? trimmedNote : null,
-      'reviewedAt': Timestamp.fromDate(DateTime.now()),
+    final paymentRef = _firestore.collection('payments').doc(trimmedId);
+    await _firestore.runTransaction((tx) async {
+      final doc = await tx.get(paymentRef);
+      final data = doc.data();
+      if (!doc.exists || data == null) {
+        throw const RepositoryException('Ödeme kaydı bulunamadı.');
+      }
+      final currentStatus =
+          (data['status'] as String? ?? 'pending').trim().toLowerCase();
+      if (currentStatus != 'pending') {
+        throw const RepositoryException(
+          'Sadece onay bekleyen ödemeler işlem görebilir.',
+        );
+      }
+      tx.update(paymentRef, {
+        'status': status,
+        'reviewedBy': reviewerId,
+        'adminNote': (trimmedNote != null && trimmedNote.isNotEmpty)
+            ? trimmedNote
+            : null,
+        'reviewedAt': Timestamp.fromDate(DateTime.now()),
+      });
     });
   }
 
   Future<void> addExpense(ExpenseModel model) async {
+    if (model.siteId.trim().isEmpty) {
+      throw const RepositoryException('Site bilgisi boş olamaz.');
+    }
+    if (!model.amount.isFinite || model.amount <= 0) {
+      throw const RepositoryException('Gider tutarı 0\'dan büyük olmalıdır.');
+    }
     await _firestore.collection('expenses').add(model.toMap());
   }
 

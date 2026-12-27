@@ -8,7 +8,7 @@ import '../../models/user_model.dart';
 import '../../providers/app_scope.dart';
 import 'platform_admin_tabs.dart';
 
-enum _SiteFilter { all, active, suspended, withoutAdmin, pendingApproval }
+enum _SiteFilter { all, active, suspended, expired, withoutAdmin, pendingApproval }
 
 enum _UserTab { pending, admins, all }
 
@@ -251,9 +251,22 @@ class _PlatformAdminScreenState extends State<PlatformAdminScreen>
   }
 
   Future<void> _editSubscription(SiteModel site) async {
+    final activeUserCount = AppScope.read(context)
+        .adminRepository
+        .users
+        .where(
+          (u) =>
+              u.siteId == site.id &&
+              u.roleId != 'super_admin' &&
+              u.isActive,
+        )
+        .length;
     final result = await showDialog<_SubscriptionFormData>(
       context: context,
-      builder: (_) => _SubscriptionDialog(site: site),
+      builder: (_) => _SubscriptionDialog(
+        site: site,
+        activeUserCount: activeUserCount,
+      ),
     );
     if (result == null || !mounted) return;
 
@@ -352,18 +365,21 @@ class _PlatformAdminScreenState extends State<PlatformAdminScreen>
     switch (_tabController.index) {
       case 0:
         return FloatingActionButton.extended(
+          heroTag: 'platform_create_site_fab',
           onPressed: _createSite,
           icon: const Icon(Icons.add_business),
           label: const Text('Yeni Site'),
         );
       case 1:
         return FloatingActionButton.extended(
+          heroTag: 'platform_create_invite_fab',
           onPressed: () => showCreateInviteDialog(context),
           icon: const Icon(Icons.vpn_key),
           label: const Text('Yeni Kod'),
         );
       case 2:
         return FloatingActionButton.extended(
+          heroTag: 'platform_send_announcement_fab',
           onPressed: () => showSendAnnouncementDialog(context),
           icon: const Icon(Icons.campaign),
           label: const Text('Duyuru Gönder'),
@@ -406,6 +422,7 @@ class _PlatformAdminScreenState extends State<PlatformAdminScreen>
 
       if (_filter == _SiteFilter.active && !site.isActive) return false;
       if (_filter == _SiteFilter.suspended && site.isActive) return false;
+      if (_filter == _SiteFilter.expired && !site.isSubscriptionExpired) return false;
       if (_filter == _SiteFilter.withoutAdmin && adminCount > 0) return false;
       if (_filter == _SiteFilter.pendingApproval && pendingCount == 0) {
         return false;
@@ -571,6 +588,7 @@ class _PlatformAdminScreenState extends State<PlatformAdminScreen>
                             (_SiteFilter.all, 'Tümü'),
                             (_SiteFilter.active, 'Aktif'),
                             (_SiteFilter.suspended, 'Pasif'),
+                            (_SiteFilter.expired, 'Süresi Dolan'),
                             (_SiteFilter.withoutAdmin, 'Yöneticisiz'),
                             (_SiteFilter.pendingApproval, 'Bekleyen Onaylı'),
                           ])
@@ -709,6 +727,7 @@ class _SiteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final activeUsersCount = users.where((u) => u.isActive).length;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final admins = users
@@ -716,7 +735,13 @@ class _SiteCard extends StatelessWidget {
         .toList();
     final pendingCount = users.where((u) => !u.isApproved && u.isActive).length;
     final pendingAdminCandidates = users
-        .where((u) => !u.isApproved && u.isActive && u.roleId == 'resident')
+        .where(
+          (u) =>
+              !u.isApproved &&
+              u.isActive &&
+              u.roleId == 'resident' &&
+              !u.isLockedOutOfAdmin,
+        )
         .length;
     final isExpired = site.isSubscriptionExpired;
 
@@ -830,11 +855,11 @@ class _SiteCard extends StatelessWidget {
                   ),
                 PlatformBadgeChip(
                   icon: Icons.people_outline,
-                  label: '${users.length}/${site.maxUsers} kullanıcı',
-                  backgroundColor: users.length >= site.maxUsers
+                  label: '$activeUsersCount/${site.maxUsers} aktif',
+                  backgroundColor: activeUsersCount >= site.maxUsers
                       ? colorScheme.errorContainer
                       : colorScheme.surfaceContainerHighest,
-                  foregroundColor: users.length >= site.maxUsers
+                  foregroundColor: activeUsersCount >= site.maxUsers
                       ? colorScheme.onErrorContainer
                       : colorScheme.onSurfaceVariant,
                 ),
@@ -1040,14 +1065,19 @@ class _SubscriptionFormData {
 
 class _SubscriptionDialog extends StatefulWidget {
   final SiteModel site;
+  final int activeUserCount;
 
-  const _SubscriptionDialog({required this.site});
+  const _SubscriptionDialog({
+    required this.site,
+    required this.activeUserCount,
+  });
 
   @override
   State<_SubscriptionDialog> createState() => _SubscriptionDialogState();
 }
 
 class _SubscriptionDialogState extends State<_SubscriptionDialog> {
+  static const _validPlans = {'trial', 'standard', 'pro', 'enterprise'};
   final _formKey = GlobalKey<FormState>();
   late String _plan;
   late final TextEditingController _maxAptController;
@@ -1057,7 +1087,8 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
   @override
   void initState() {
     super.initState();
-    _plan = widget.site.plan;
+    _plan =
+        _validPlans.contains(widget.site.plan) ? widget.site.plan : 'standard';
     _maxAptController =
         TextEditingController(text: widget.site.maxApartments.toString());
     _maxUsersController =
@@ -1140,6 +1171,9 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
                 validator: (v) {
                   final n = int.tryParse(v?.trim() ?? '');
                   if (n == null || n < 1) return 'En az 1 giriniz.';
+                  if (n < widget.site.apartmentCount) {
+                    return 'Mevcut daire sayısının (${widget.site.apartmentCount}) altında olamaz.';
+                  }
                   return null;
                 },
               ),
@@ -1154,6 +1188,9 @@ class _SubscriptionDialogState extends State<_SubscriptionDialog> {
                 validator: (v) {
                   final n = int.tryParse(v?.trim() ?? '');
                   if (n == null || n < 1) return 'En az 1 giriniz.';
+                  if (n < widget.activeUserCount) {
+                    return 'Aktif kullanıcı sayısının (${widget.activeUserCount}) altında olamaz.';
+                  }
                   return null;
                 },
               ),
@@ -1258,8 +1295,9 @@ class _SiteSupportSummarySheetState extends State<_SiteSupportSummarySheet> {
     final aptRatio = site.maxApartments > 0
         ? (site.apartmentCount / site.maxApartments).clamp(0.0, 1.0)
         : 0.0;
+    final activeUsersCount = siteUsers.where((u) => u.isActive).length;
     final userRatio = site.maxUsers > 0
-        ? (siteUsers.length / site.maxUsers).clamp(0.0, 1.0)
+        ? (activeUsersCount / site.maxUsers).clamp(0.0, 1.0)
         : 0.0;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -1352,7 +1390,7 @@ class _SiteSupportSummarySheetState extends State<_SiteSupportSummarySheet> {
           const SizedBox(height: 4),
           LinearProgressIndicator(value: aptRatio),
           const SizedBox(height: 10),
-          Text('Kullanıcı Kotası (${siteUsers.length} / ${site.maxUsers})'),
+          Text('Kullanıcı Kotası ($activeUsersCount aktif / ${siteUsers.length} toplam • Kota: ${site.maxUsers})'),
           const SizedBox(height: 4),
           LinearProgressIndicator(value: userRatio),
           const SizedBox(height: 14),
@@ -1505,6 +1543,16 @@ class _SiteBlocksSheetState extends State<_SiteBlocksSheet> {
   }
 
   Future<void> _deleteBlock(BlockModel block) async {
+    if (block.apartmentCount > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '"${block.name}" blokunda ${block.apartmentCount} kayıtlı daire var. Önce site yöneticisi daireleri taşımalı veya silmelidir.',
+          ),
+        ),
+      );
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -1639,7 +1687,9 @@ class _SiteBlocksSheetState extends State<_SiteBlocksSheet> {
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.domain),
                         title: Text(block.name),
-                        subtitle: Text('${block.floorCount} kat'),
+                        subtitle: Text(
+                          '${block.floorCount} kat • ${block.apartmentCount} daire',
+                        ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -1799,11 +1849,11 @@ class _SiteUsersScreenState extends State<_SiteUsersScreen> {
   }
 
   Future<void> _promoteToAdmin(UserModel user) async {
-    if (user.roleId == 'staff' || user.roleId == 'guard') {
+    if (user.isLockedOutOfAdmin) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Teknik personel ve güvenlik görevlileri site yöneticisi olarak atanamaz.',
+            'Teknik personel veya güvenlik geçmişi olan hesaplar site yöneticisi olarak atanamaz.',
           ),
         ),
       );
@@ -2030,6 +2080,15 @@ class _SiteUsersScreenState extends State<_SiteUsersScreen> {
         actorId: actor?.id,
         actorName: actor?.fullName ?? actor?.email,
       );
+      await appState.notificationRepository.notifyUserSafe(
+        siteId: user.siteId,
+        userId: user.id,
+        title: nextActive ? 'Hesabınız Aktifleştirildi' : 'Hesabınız Pasife Alındı',
+        body: nextActive
+            ? '${widget.site.name} üzerindeki hesabınız platform yöneticisi tarafından yeniden aktif edildi.'
+            : '${widget.site.name} üzerindeki hesabınız platform yöneticisi tarafından pasife alındı.',
+        type: 'system',
+      );
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(
@@ -2187,7 +2246,7 @@ class _UserActionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isAdmin = user.roleId == 'admin';
-    final isStaffOrGuard = user.roleId == 'staff' || user.roleId == 'guard';
+    final isStaffOrGuard = user.isLockedOutOfAdmin;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -2283,7 +2342,7 @@ class _UserActionCard extends StatelessWidget {
             if (isStaffOrGuard) ...[
               const SizedBox(height: 8),
               Text(
-                'Personel ve güvenlik görevlileri site yöneticisi olarak atanamaz.',
+                'Teknik personel veya güvenlik geçmişi olan hesaplar site yöneticisi olarak atanamaz.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
@@ -2442,8 +2501,7 @@ class _TransferUserDialogState extends State<_TransferUserDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isStaffOrGuard =
-        widget.user.roleId == 'staff' || widget.user.roleId == 'guard';
+    final isStaffOrGuard = widget.user.isLockedOutOfAdmin;
     return AlertDialog(
       title: const Text('Kullanıcıyı Siteye Taşı'),
       content: SingleChildScrollView(
@@ -2456,6 +2514,7 @@ class _TransferUserDialogState extends State<_TransferUserDialog> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _targetSiteId,
               decoration: const InputDecoration(
                 labelText: 'Hedef Site',
