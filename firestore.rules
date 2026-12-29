@@ -601,7 +601,10 @@ service cloud.firestore {
             userRole() in ['staff', 'guard']
             && resource.data.assignedTo == request.auth.uid
             && !(resource.data.get('status', '') in ['resolved', 'cancelled'])
-            && request.resource.data.get('status', '') in ['in_progress', 'resolved']
+            && (
+              request.resource.data.get('status', '') in ['in_progress', 'resolved']
+              || request.resource.data.get('status', '') == resource.data.get('status', '')
+            )
             && request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(['status', 'updatedAt'])
           )

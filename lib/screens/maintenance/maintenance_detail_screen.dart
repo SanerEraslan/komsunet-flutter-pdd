@@ -843,7 +843,12 @@ class _StatusUpdateDialogState extends State<_StatusUpdateDialog> {
     final isAdmin = AppScope.read(context).authRepository.isAdmin;
     _allowedStatuses = isAdmin
         ? List<String>.from(_allStatuses)
-        : ['assigned', 'in_progress', 'resolved'];
+        : [
+            if (widget.request.status == 'open') 'open',
+            if (widget.request.status == 'assigned') 'assigned',
+            'in_progress',
+            'resolved',
+          ];
 
     if (!_allowedStatuses.contains(widget.request.status)) {
       if (_allStatuses.contains(widget.request.status)) {
