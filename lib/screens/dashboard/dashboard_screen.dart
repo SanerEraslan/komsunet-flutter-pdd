@@ -50,13 +50,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
         try {
-          await AppScope.read(context)
-              .notificationRepository
-              .loadNotifications(
-                user.id,
-                siteId: user.siteId,
-                roleId: user.roleId,
-              );
+          await AppScope.read(context).notificationRepository.loadNotifications(
+            user.id,
+            siteId: user.siteId,
+            roleId: user.roleId,
+          );
         } catch (e, st) {
           debugPrint('Bildirimler yüklenirken hata: $e\n$st');
         }
@@ -92,10 +90,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final hasSite = user.siteId.trim().isNotEmpty;
     final hasApartment =
         user.apartmentId != null && user.apartmentId!.trim().isNotEmpty;
-    final apartmentFilter =
-        authRepo.isResident ? user.apartmentId?.trim() : null;
-    final assignedFilter =
-        (authRepo.isStaff || authRepo.isGuard) ? user.id : null;
+    final apartmentFilter = authRepo.isResident
+        ? user.apartmentId?.trim()
+        : null;
+    final assignedFilter = (authRepo.isStaff || authRepo.isGuard)
+        ? user.id
+        : null;
 
     setState(() => _isRefreshing = true);
     try {
@@ -170,11 +170,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<AnnouncementModel> _sortedAnnouncements(
     List<AnnouncementModel> announcements,
   ) {
-    return List<AnnouncementModel>.from(announcements)
-      ..sort((a, b) {
-        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
-        return b.createdAt.compareTo(a.createdAt);
-      });
+    return List<AnnouncementModel>.from(announcements)..sort((a, b) {
+      if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+      return b.createdAt.compareTo(a.createdAt);
+    });
   }
 
   Color _categoryColor(String category) {
@@ -221,17 +220,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     Text(
                       DateFormatter.formatDateTime(item.createdAt),
                       style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                          ),
+                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 SelectableText(
                   item.title,
-                  style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                  style: Theme.of(ctx).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 12),
                 SelectableText(
@@ -286,12 +284,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required Color color,
     VoidCallback? onTap,
   }) {
-    final card = StatCard(
-      icon: icon,
-      title: title,
-      value: value,
-      color: color,
-    );
+    final card = StatCard(icon: icon, title: title, value: value, color: color);
     if (onTap == null) return card;
     return Semantics(
       button: true,
@@ -401,9 +394,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             Text(
               _roleLabel(user.roleId),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.primary),
             ),
           ],
         ),
@@ -486,8 +478,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildAdminDashboard(BuildContext context) {
     final appState = AppScope.of(context);
     final totalApartments = appState.adminRepository.apartments.length;
-    final pendingUsers =
-        appState.adminRepository.users.where((u) => !u.isApproved).length;
+    final pendingUsers = appState.adminRepository.users
+        .where((u) => !u.isApproved)
+        .length;
     final pendingPayments = appState.financeRepository.payments
         .where((p) => p.status == 'pending')
         .length;
@@ -542,72 +535,67 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
           ),
         ],
-        _buildGrid(
-          context,
-          [
-            _buildStatTile(
-              icon: Icons.apartment_rounded,
-              title: 'Toplam Daire',
-              value: '$totalApartments',
-              color: Colors.indigo,
-            ),
-            _buildStatTile(
-              icon: Icons.how_to_reg_outlined,
-              title: 'Onay Bekleyen Üye',
-              value: '$pendingUsers',
-              color: Colors.orange,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const UserApprovalScreen(),
-                ),
+        _buildGrid(context, [
+          _buildStatTile(
+            icon: Icons.apartment_rounded,
+            title: 'Toplam Daire',
+            value: '$totalApartments',
+            color: Colors.indigo,
+          ),
+          _buildStatTile(
+            icon: Icons.how_to_reg_outlined,
+            title: 'Onay Bekleyen Üye',
+            value: '$pendingUsers',
+            color: Colors.orange,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const UserApprovalScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.fact_check_outlined,
-              title: 'Bekleyen Ödeme',
-              value: '$pendingPayments',
-              color: Colors.deepOrange,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const PaymentSubmitScreen(),
-                ),
+          ),
+          _buildStatTile(
+            icon: Icons.fact_check_outlined,
+            title: 'Bekleyen Ödeme',
+            value: '$pendingPayments',
+            color: Colors.deepOrange,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const PaymentSubmitScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.event_note_outlined,
-              title: 'Bekleyen Rezervasyon',
-              value: '$pendingReservations',
-              color: Colors.teal,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ReservationsScreen(),
-                ),
+          ),
+          _buildStatTile(
+            icon: Icons.event_note_outlined,
+            title: 'Bekleyen Rezervasyon',
+            value: '$pendingReservations',
+            color: Colors.teal,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ReservationsScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.build_circle_outlined,
-              title: 'Açık Arıza',
-              value: '$openMaintenance',
-              color: Colors.red,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MaintenanceListScreen(),
-                ),
+          ),
+          _buildStatTile(
+            icon: Icons.build_circle_outlined,
+            title: 'Açık Arıza',
+            value: '$openMaintenance',
+            color: Colors.red,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MaintenanceListScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.account_balance_wallet_rounded,
-              title: 'Site Bakiyesi',
-              value: DateFormatter.formatCurrency(netBalance),
-              color: netBalance >= 0 ? Colors.green : Colors.red,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const DuesListScreen(),
-                ),
-              ),
+          ),
+          _buildStatTile(
+            icon: Icons.account_balance_wallet_rounded,
+            title: 'Site Bakiyesi',
+            value: DateFormatter.formatCurrency(netBalance),
+            color: netBalance >= 0 ? Colors.green : Colors.red,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const DuesListScreen()),
             ),
-          ],
-        ),
+          ),
+        ]),
         _buildHighlightedAnnouncement(context, announcements),
       ],
     );
@@ -627,13 +615,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         : 0.0;
     final activeRequests = aptId.isNotEmpty
         ? appState.maintenanceRepository.requests
-            .where(
-              (r) =>
-                  r.apartmentId == aptId &&
-                  r.status != 'resolved' &&
-                  r.status != 'cancelled',
-            )
-            .length
+              .where(
+                (r) =>
+                    r.apartmentId == aptId &&
+                    r.status != 'resolved' &&
+                    r.status != 'cancelled',
+              )
+              .length
         : 0;
     final upcomingReservations = appState.communityRepository.reservations
         .where(
@@ -692,66 +680,61 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        _buildGrid(
-          context,
-          [
-            _buildStatTile(
-              icon: Icons.payments_outlined,
-              title: 'Güncel Aidat Borcu',
-              value: DateFormatter.formatCurrency(debt),
-              color: debt > 0 ? Colors.red : Colors.green,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const DuesListScreen(),
-                ),
+        _buildGrid(context, [
+          _buildStatTile(
+            icon: Icons.payments_outlined,
+            title: 'Güncel Aidat Borcu',
+            value: DateFormatter.formatCurrency(debt),
+            color: debt > 0 ? Colors.red : Colors.green,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const DuesListScreen()),
+            ),
+          ),
+          _buildStatTile(
+            icon: Icons.receipt_long_outlined,
+            title: 'Ek Ödeme / Arıza',
+            value: DateFormatter.formatCurrency(extraDebt),
+            color: extraDebt > 0 ? Colors.deepPurple : Colors.green,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ExtraChargesScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.receipt_long_outlined,
-              title: 'Ek Ödeme / Arıza',
-              value: DateFormatter.formatCurrency(extraDebt),
-              color: extraDebt > 0 ? Colors.deepPurple : Colors.green,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ExtraChargesScreen(),
-                ),
+          ),
+          _buildStatTile(
+            icon: Icons.build_outlined,
+            title: 'Aktif Arıza Taleplerim',
+            value: '$activeRequests',
+            color: Colors.orange,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MaintenanceListScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.build_outlined,
-              title: 'Aktif Arıza Taleplerim',
-              value: '$activeRequests',
-              color: Colors.orange,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MaintenanceListScreen(),
-                ),
+          ),
+          _buildStatTile(
+            icon: Icons.event_available_outlined,
+            title: 'Yaklaşan Rezervasyon',
+            value: '$upcomingReservations',
+            color: Colors.indigo,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ReservationsScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.event_available_outlined,
-              title: 'Yaklaşan Rezervasyon',
-              value: '$upcomingReservations',
-              color: Colors.indigo,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ReservationsScreen(),
-                ),
+          ),
+          _buildStatTile(
+            icon: Icons.hourglass_top_rounded,
+            title: 'Bekleyen Rezervasyon',
+            value: '$pendingReservations',
+            color: Colors.teal,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ReservationsScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.hourglass_top_rounded,
-              title: 'Bekleyen Rezervasyon',
-              value: '$pendingReservations',
-              color: Colors.teal,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ReservationsScreen(),
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ]),
         if (unvotedPollsCount > 0) ...[
           const SizedBox(height: 16),
           Card(
@@ -773,9 +756,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 color: Theme.of(context).colorScheme.onPrimaryContainer,
               ),
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const PollVoteScreen(),
-                ),
+                MaterialPageRoute<void>(builder: (_) => const PollVoteScreen()),
               ),
             ),
           ),
@@ -805,33 +786,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _buildGrid(
-          context,
-          [
-            _buildStatTile(
-              icon: Icons.assignment_ind_outlined,
-              title: 'Bana Atanan Arızalar',
-              value: '${assigned.length}',
-              color: Colors.indigo,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MaintenanceListScreen(),
-                ),
+        _buildGrid(context, [
+          _buildStatTile(
+            icon: Icons.assignment_ind_outlined,
+            title: 'Bana Atanan Arızalar',
+            value: '${assigned.length}',
+            color: Colors.indigo,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MaintenanceListScreen(),
               ),
             ),
-            _buildStatTile(
-              icon: Icons.priority_high_rounded,
-              title: 'Yüksek Öncelikli İşler',
-              value: '$highPriority',
-              color: Colors.red,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MaintenanceListScreen(),
-                ),
+          ),
+          _buildStatTile(
+            icon: Icons.priority_high_rounded,
+            title: 'Yüksek Öncelikli İşler',
+            value: '$highPriority',
+            color: Colors.red,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MaintenanceListScreen(),
               ),
             ),
-          ],
-        ),
+          ),
+        ]),
         _buildHighlightedAnnouncement(context, announcements),
       ],
     );
@@ -860,9 +838,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final matches = <ApartmentModel>[];
     if (_searchedPlate && _lastPlateQuery.isNotEmpty) {
       for (final apt in apartments) {
-        final hasPlate = apt.licensePlates.any(
-          (p) => _normalizePlate(p) == _lastPlateQuery,
-        );
+        final hasPlate = apt.licensePlates.any((p) {
+          final norm = _normalizePlate(p);
+          return norm == _lastPlateQuery || norm.contains(_lastPlateQuery);
+        });
         if (hasPlate) {
           matches.add(apt);
         }
@@ -888,9 +867,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: [
                 Text(
                   'Hızlı Araç Plaka Sorgulama',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
+                  style: Theme.of(context).textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 12),
@@ -949,8 +926,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           .join(', ');
                       return ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading:
-                            const Icon(Icons.check_circle, color: Colors.green),
+                        leading: const Icon(
+                          Icons.check_circle,
+                          color: Colors.green,
+                        ),
                         title: Text(
                           (blockNames[apt.blockId] ?? '').isNotEmpty
                               ? '${blockNames[apt.blockId]} • Daire No: ${apt.doorNumber}'
@@ -980,74 +959,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.assignment_outlined),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Atanan Görevler',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    Text(
-                      '${assignedTasks.length} aktif',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (assignedTasks.isEmpty)
-                  const Text('Üzerinizde açık görev bulunmuyor.')
-                else
-                  ...assignedTasks.take(3).map((task) {
-                final statusText = switch (task.status) {
-                  'assigned' => 'Atandı',
-                  'in_progress' => 'İşlemde',
-                  _ => 'Açık',
-                };
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<String>(
-                        builder: (_) => MaintenanceStaffUpdateScreen(request: task),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '• ${task.title} ($statusText)',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const Icon(Icons.chevron_right, size: 18),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }),
-              ],
+              children: [_buildAssignedTasksSection(context, assignedTasks)],
             ),
           ),
         ),
         const SizedBox(height: 20),
         Text(
           'Son Duyurular',
-          style: Theme.of(context)
-              .textTheme
-              .titleMedium
+          style: Theme.of(context).textTheme.titleMedium
               ?.copyWith(fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
@@ -1069,8 +988,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     a.isPinned
                         ? Icons.push_pin_rounded
                         : a.category == 'Acil'
-                            ? Icons.warning_amber_rounded
-                            : Icons.campaign_rounded,
+                        ? Icons.warning_amber_rounded
+                        : Icons.campaign_rounded,
                   ),
                 ),
                 title: Text(
@@ -1084,6 +1003,66 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => _showAnnouncementSheet(context, a),
+              ),
+            );
+          }),
+      ],
+    );
+  }
+
+  Widget _buildAssignedTasksSection(BuildContext context, List<dynamic> tasks) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Atanan Görevler',
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ),
+            Text(
+              '${tasks.length} aktif',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (tasks.isEmpty)
+          const Text('Üzerinizde açık görev bulunmuyor.')
+        else
+          ...tasks.take(3).map((task) {
+            final status = (task.status ?? '').toString();
+            final title = (task.title ?? '').toString();
+            final statusText = switch (status) {
+              'in_progress' => 'İşlemde',
+              'assigned' => 'Atandı',
+              _ => status,
+            };
+            return InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<String>(
+                  builder: (_) => MaintenanceStaffUpdateScreen(request: task),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '• $title ($statusText)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.chevron_right, size: 18),
+                  ],
+                ),
               ),
             );
           }),
