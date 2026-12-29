@@ -113,6 +113,8 @@ class _FinanceReportScreenState extends State<FinanceReportScreen> {
     final colorScheme = Theme.of(context).colorScheme;
 
     final income = financeRepo.totalIncome;
+    final duesIncome = financeRepo.duesIncome;
+    final extraIncome = financeRepo.extraChargeIncome;
     final expense = financeRepo.totalExpense;
     final balance = financeRepo.netBalance;
     final maxVal =
@@ -197,6 +199,29 @@ class _FinanceReportScreenState extends State<FinanceReportScreen> {
                 ratio: expense / maxVal,
                 color: Colors.red,
               ),
+              if (income > 0) ...[
+                const Divider(height: 28),
+                Text(
+                  'Gelir Dağılımı',
+                  style: textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _BarRow(
+                  label: 'Aidat Geliri',
+                  valueText: DateFormatter.formatCurrency(duesIncome),
+                  ratio: (duesIncome / income).clamp(0.0, 1.0),
+                  color: Colors.teal,
+                ),
+                const SizedBox(height: 10),
+                _BarRow(
+                  label: 'Ek Ödeme / Arıza',
+                  valueText: DateFormatter.formatCurrency(extraIncome),
+                  ratio: (extraIncome / income).clamp(0.0, 1.0),
+                  color: Colors.deepPurple,
+                ),
+              ],
             ],
           ],
         ),

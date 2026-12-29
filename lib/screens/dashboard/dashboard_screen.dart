@@ -15,6 +15,7 @@ import '../admin/user_approval_screen.dart';
 import '../community/poll_vote_screen.dart';
 import '../community/reservations_screen.dart';
 import '../finance/dues_list_screen.dart';
+import '../finance/extra_charges_screen.dart';
 import '../finance/payment_submit_screen.dart';
 import '../maintenance/maintenance_list_screen.dart';
 import '../settings/notifications_settings_screen.dart';
@@ -620,6 +621,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final debt = aptId.isNotEmpty
         ? appState.financeRepository.remainingDebtForApartment(aptId)
         : 0.0;
+    final extraDebt = aptId.isNotEmpty
+        ? appState.financeRepository.extraDebtForApartment(aptId)
+        : 0.0;
     final activeRequests = aptId.isNotEmpty
         ? appState.maintenanceRepository.requests
             .where(
@@ -692,12 +696,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
           [
             _buildStatTile(
               icon: Icons.payments_outlined,
-              title: 'Güncel Borç',
+              title: 'Güncel Aidat Borcu',
               value: DateFormatter.formatCurrency(debt),
               color: debt > 0 ? Colors.red : Colors.green,
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => const DuesListScreen(),
+                ),
+              ),
+            ),
+            _buildStatTile(
+              icon: Icons.receipt_long_outlined,
+              title: 'Ek Ödeme / Arıza',
+              value: DateFormatter.formatCurrency(extraDebt),
+              color: extraDebt > 0 ? Colors.deepPurple : Colors.green,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ExtraChargesScreen(),
                 ),
               ),
             ),
