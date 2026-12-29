@@ -1013,7 +1013,9 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Seçili Saat Doluluğu',
+                        isAdmin
+                            ? 'Seçili Saat Doluluğu'
+                            : 'Dairenizin Seçili Saat Durumu',
                         style: textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                           color: (capacityExceeded || remaining <= 0)
@@ -1023,8 +1025,12 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Onaylı: $confirmedGuests / ${selectedFacility.maxCapacity} kişi • Kalan: ${remaining < 0 ? 0 : remaining} kişi'
-                        '${pendingGuests > 0 ? ' • Onay bekleyen: $pendingGuests kişi' : ''}',
+                        isAdmin
+                            ? 'Onaylı: $confirmedGuests / ${selectedFacility.maxCapacity} kişi • Kalan: ${remaining < 0 ? 0 : remaining} kişi'
+                                '${pendingGuests > 0 ? ' • Onay bekleyen: $pendingGuests kişi' : ''}'
+                            : 'Dairenize ait onaylı: $confirmedGuests / ${selectedFacility.maxCapacity} kişi'
+                                '${pendingGuests > 0 ? ' • Bekleyen: $pendingGuests kişi' : ''}. '
+                                'Tesisin toplam doluluğu yönetici onayında kontrol edilir.',
                         style: textTheme.bodySmall?.copyWith(
                           color: (capacityExceeded || remaining <= 0)
                               ? colorScheme.onErrorContainer
@@ -1034,9 +1040,13 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                       if (capacityExceeded) ...[
                         const SizedBox(height: 4),
                         Text(
-                          remaining <= 0
-                              ? 'Bu saat aralığında boş kontenjan kalmamış.'
-                              : 'Talep edilen kişi sayısı kalan kontenjanı ($remaining kişi) aşıyor.',
+                          isAdmin
+                              ? (remaining <= 0
+                                  ? 'Bu saat aralığında boş kontenjan kalmamış.'
+                                  : 'Talep edilen kişi sayısı kalan kontenjanı ($remaining kişi) aşıyor.')
+                              : (remaining <= 0
+                                  ? 'Dairenizin bu saat aralığındaki onaylı rezervasyonları tesis kapasitesine ulaşıyor.'
+                                  : 'Talep edilen kişi sayısı, dairenizin onaylı kayıtlarıyla birlikte tesis kapasitesini (${selectedFacility.maxCapacity} kişi) aşıyor.'),
                           style: textTheme.bodySmall?.copyWith(
                             fontWeight: FontWeight.w600,
                             color: colorScheme.onErrorContainer,
@@ -1081,7 +1091,12 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
     );
 
     final scheduleCard = selectedFacility != null
-        ? _buildDayScheduleCard(tabContext, selectedFacility, dayReservations)
+        ? _buildDayScheduleCard(
+            tabContext,
+            selectedFacility,
+            dayReservations,
+            isAdmin: isAdmin,
+          )
         : null;
 
     return LayoutBuilder(
@@ -1157,8 +1172,9 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
   Widget _buildDayScheduleCard(
     BuildContext context,
     FacilityModel facility,
-    List<ReservationModel> dayReservations,
-  ) {
+    List<ReservationModel> dayReservations, {
+    required bool isAdmin,
+  }) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
@@ -1178,7 +1194,9 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Günün Doluluk Özeti (${DateFormatter.formatDate(_selectedDate)})',
+                    isAdmin
+                        ? 'Günün Doluluk Özeti (${DateFormatter.formatDate(_selectedDate)})'
+                        : 'Dairenizin Gündeki Kayıtları (${DateFormatter.formatDate(_selectedDate)})',
                     style: textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
@@ -1196,12 +1214,14 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
             const SizedBox(height: 10),
             if (dayReservations.isEmpty)
               Text(
-                'Bu tarihte kayıtlı onaylı veya bekleyen rezervasyon bulunmuyor.',
+                isAdmin
+                    ? 'Bu tarihte kayıtlı onaylı veya bekleyen rezervasyon bulunmuyor.'
+                    : 'Bu tarihte dairenize ait onaylı veya bekleyen rezervasyon bulunmuyor. Tesisin toplam doluluğu yönetici onayında kontrol edilir.',
                 style: textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
               )
-            else
+            else ...[
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -1230,6 +1250,16 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                   );
                 }).toList(),
               ),
+              if (!isAdmin) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Yalnızca kendi dairenizin kayıtları gösterilir; tesisin toplam doluluğu yönetici onayında kontrol edilir.',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
           ],
         ),
       ),
