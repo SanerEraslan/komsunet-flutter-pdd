@@ -33,10 +33,9 @@ flutter build apk --release
 
 ## Release APK ve Teslim Durumu
 
-- Mevcut `build\app\outputs\flutter-apk\app-release.apk` (57,8 MB, 29.12.2026 13:49) **`8f4a3ee`** sürümündendir.
-- `a4b57e4`–`1395578` arasındaki tüm düzeltme ve özelliklerin (rol geçişi, ayda tek aidat, `extra_charges`, Dashboard ve Finans Raporu güncellemeleri) kurulabilir APK'ya girmesi için `flutter build apk --release` yeniden çalıştırılmalıdır.
+- Güncel `build\app\outputs\flutter-apk\app-release.apk` (57,8 MB, 29.12.2026 16:14) **`9d92fce`** sürümünden derlendi (`17fb846`–`1395578` arasındaki tüm düzeltme ve özellikler dahil).
+- **SHA256:** `8159152CF49DFC48C5F34B7C61EA6A92B45564B649E189F01F68F12C76D3D267`
 - Kalan teslim kontrolleri:
-  1. Güncel release APK derlemesinin alınması ve boyut/tarih/SHA256 teyidi.
-  2. İstenirse cihazda rol geçişi (`resident -> guard/staff`), aylık tek aidat reddi, ek ödeme bildirimi/onayı, rezervasyon ve anket oylama kontrolleri.
-  3. GitHub deposundaki son commit ve 10 Aralık Excel kaydı/bağlantısının teyidi.
-  4. (İsteğe bağlı) `upload-keystore.jks` yedeğinin alınması.
+  1. Cihazda rol geçişi (`resident -> guard/staff`), aylık tek aidat reddi, ek ödeme bildirimi/onayı, rezervasyon ve anket oylama akışlarının manuel kontrolü.
+  2. GitHub deposundaki son commit ve 10 Aralık Excel kaydı/bağlantısının teyidi.
+  3. (İsteğe bağlı) `upload-keystore.jks` yedeğinin alınması.
