@@ -224,13 +224,65 @@ class FinanceRepository extends ChangeNotifier {
   }
 
   Future<void> createDuesDefinition(DuesDefinitionModel model) async {
-    if (model.siteId.trim().isEmpty) {
+    final siteId = model.siteId.trim();
+    if (siteId.isEmpty) {
       throw const RepositoryException('Site bilgisi boş olamaz.');
     }
     if (!model.amount.isFinite || model.amount <= 0) {
       throw const RepositoryException('Aidat tutarı 0\'dan büyük olmalıdır.');
     }
-    await _firestore.collection('dues_definitions').add(model.toMap());
+    if (model.periodMonth < 1 || model.periodMonth > 12) {
+      throw const RepositoryException('Aidat ayı 1 ile 12 arasında olmalıdır.');
+    }
+    if (model.periodYear < 2000 || model.periodYear > 2100) {
+      throw const RepositoryException('Geçersiz aidat yılı.');
+    }
+
+    final monthStr = model.periodMonth.toString().padLeft(2, '0');
+    final docId = '${siteId}_${model.periodYear}_$monthStr';
+    final dupMessage =
+        '$monthStr/${model.periodYear} dönemi için zaten aidat tanımlanmış. Arıza vb. ek ödemeler için ayrı ödeme istemi oluşturun.';
+
+    final existsInMemory = _dues.any(
+      (d) =>
+          d.siteId == siteId &&
+          d.periodYear == model.periodYear &&
+          d.periodMonth == model.periodMonth,
+    );
+    if (existsInMemory) {
+      throw RepositoryException(dupMessage);
+    }
+
+    // Eski rastgele ID'li kayıtlar dahil aynı ay/yıl kontrolü (tek alanlı sorgu, index gerekmez)
+    final existingSnap = await _firestore
+        .collection('dues_definitions')
+        .where('siteId', isEqualTo: siteId)
+        .get();
+    final hasSamePeriod = existingSnap.docs.any((d) {
+      final data = d.data();
+      return (data['periodYear'] as num?)?.toInt() == model.periodYear &&
+          (data['periodMonth'] as num?)?.toInt() == model.periodMonth;
+    });
+    if (hasSamePeriod) {
+      throw RepositoryException(dupMessage);
+    }
+
+    final docRef = _firestore.collection('dues_definitions').doc(docId);
+    final payload = Map<String, dynamic>.from(model.toMap())..['siteId'] = siteId;
+    try {
+      await _firestore.runTransaction((tx) async {
+        final current = await tx.get(docRef);
+        if (current.exists) {
+          throw RepositoryException(dupMessage);
+        }
+        tx.set(docRef, payload);
+      });
+    } on FirebaseException catch (e) {
+      if (e.code == 'already-exists') {
+        throw RepositoryException(dupMessage);
+      }
+      rethrow;
+    }
   }
 
   Future<void> submitPayment(PaymentModel model) async {

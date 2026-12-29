@@ -440,9 +440,24 @@ service cloud.firestore {
     match /dues_definitions/{docId} {
       allow read: if isSiteAccessibleMember(resource.data.siteId)
         && userRole() in ['admin', 'resident'];
-      allow create: if isApprovedSiteAdmin(request.resource.data.siteId);
+      allow create: if isApprovedSiteAdmin(request.resource.data.siteId)
+        && request.resource.data.get('siteId', '') is string
+        && request.resource.data.siteId.size() > 0
+        && request.resource.data.get('periodMonth', 0) is int
+        && request.resource.data.periodMonth >= 1
+        && request.resource.data.periodMonth <= 12
+        && request.resource.data.get('periodYear', 0) is int
+        && request.resource.data.periodYear >= 2000
+        && request.resource.data.periodYear <= 2100
+        && docId == request.resource.data.siteId
+          + '_' + string(request.resource.data.periodYear)
+          + '_' + (request.resource.data.periodMonth < 10
+            ? '0' + string(request.resource.data.periodMonth)
+            : string(request.resource.data.periodMonth));
       allow update: if isApprovedSiteAdmin(resource.data.siteId)
-        && request.resource.data.siteId == resource.data.siteId;
+        && request.resource.data.siteId == resource.data.siteId
+        && request.resource.data.get('periodMonth', 0) == resource.data.get('periodMonth', 0)
+        && request.resource.data.get('periodYear', 0) == resource.data.get('periodYear', 0);
       allow delete: if isApprovedSiteAdmin(resource.data.siteId);
     }
 
