@@ -33,9 +33,9 @@ flutter build apk --release
 
 ## Release APK ve Teslim Durumu
 
-- Güncel `build\app\outputs\flutter-apk\app-release.apk` (57,9 MB, 29.12.2026 16:51) **`96a0973`** sürümünden derlendi (güvenlik/personel ayrı güncelleme ekranı ve `notifications` kuralı dahil).
-- **SHA256:** `27D96D1AA6F8768B5EFC1358CD2776599F09CAD20DB030852279D92FA609F10F`
+- Güncel `build\app\outputs\flutter-apk\app-release.apk` (57,9 MB, 29.12.2026 17:05) **`3b13fcb`** sürümünden derlendi (güvenlik paneli `Atanan Görevler` bağlantısı ve `notifications` kuralı dahil).
+- **SHA256:** `DFCE9C57B47D65C332B1D3B209AED03F066B05B0C77839B9A3F23857BE93E281`
 - Kalan teslim kontrolleri:
-1. Cihazda rol geçişi (`resident -> guard/staff`), güvenlik/personel ayrı güncelleme ekranı ve bildirim düşmesi, aylık tek aidat reddi, ek ödeme bildirimi/onayı, rezervasyon ve anket oylama kontrolleri.
+1. Rol geçişi (`resident -> guard/staff`), güvenlik paneli `Atanan Görevler` satırından güncelleme ekranı ve bildirim düşmesi, aylık tek aidat reddi, ek ödeme bildirimi/onayı, rezervasyon ve anket oylama kontrolleri.
 2. GitHub deposundaki son commit ve 10 Aralık Excel kaydı/bağlantısının teyidi.
 3. (İsteğe bağlı) `upload-keystore.jks` yedeğinin alınması.
