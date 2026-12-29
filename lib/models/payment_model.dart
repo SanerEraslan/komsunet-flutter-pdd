@@ -15,6 +15,8 @@ class PaymentModel {
   final DateTime paidAt;
   final DateTime? reviewedAt;
   final String? previousPaymentId;
+  final String chargeType; // dues, extra
+  final String? extraChargeId;
 
   const PaymentModel({
     required this.id,
@@ -30,12 +32,15 @@ class PaymentModel {
     required this.paidAt,
     this.reviewedAt,
     this.previousPaymentId,
+    this.chargeType = 'dues',
+    this.extraChargeId,
   });
 
   bool get isPending => status == 'pending';
   bool get isApproved => status == 'approved';
   bool get isRejected => status == 'rejected';
   bool get canResubmit => isRejected;
+  bool get isExtraCharge => chargeType == 'extra';
 
   factory PaymentModel.fromMap(Map<String, dynamic> map, String id) {
     return PaymentModel(
@@ -52,6 +57,8 @@ class PaymentModel {
       paidAt: (map['paidAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
       reviewedAt: (map['reviewedAt'] as Timestamp?)?.toDate(),
       previousPaymentId: map['previousPaymentId'] as String?,
+      chargeType: map['chargeType'] as String? ?? 'dues',
+      extraChargeId: map['extraChargeId'] as String?,
     );
   }
 
@@ -69,5 +76,7 @@ class PaymentModel {
         'reviewedAt':
             reviewedAt != null ? Timestamp.fromDate(reviewedAt!) : null,
         if (previousPaymentId != null) 'previousPaymentId': previousPaymentId,
+        'chargeType': chargeType,
+        if (extraChargeId != null) 'extraChargeId': extraChargeId,
       };
 }

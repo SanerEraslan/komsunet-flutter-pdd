@@ -470,6 +470,39 @@ service cloud.firestore {
       allow delete: if isApprovedSiteAdmin(resource.data.siteId);
     }
 
+    match /extra_charges/{docId} {
+      allow read: if isSiteAccessibleMember(resource.data.siteId)
+        && (
+          userRole() == 'admin'
+          || (
+            userRole() == 'resident'
+            && (
+              resource.data.targetApartmentId == 'all'
+              || (hasUserApartment() && resource.data.targetApartmentId == userApartmentId())
+            )
+          )
+        );
+      allow create: if isApprovedSiteAdmin(request.resource.data.siteId)
+        && request.resource.data.get('siteId', '') is string
+        && request.resource.data.siteId.size() > 0
+        && request.resource.data.get('title', '') is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.get('category', '') in ['repair', 'damage', 'renovation', 'other']
+        && request.resource.data.get('status', '') == 'open'
+        && request.resource.data.amount is number
+        && !math.isNaN(request.resource.data.amount)
+        && request.resource.data.amount > 0
+        && request.resource.data.amount <= 10000000
+        && isNonEmptyString(request.resource.data.get('targetApartmentId', ''))
+        && request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update: if isApprovedSiteAdmin(resource.data.siteId)
+        && request.resource.data.siteId == resource.data.siteId
+        && request.resource.data.get('status', '') in ['open', 'cancelled']
+        && request.resource.data.targetApartmentId == resource.data.targetApartmentId;
+      allow delete: if isApprovedSiteAdmin(resource.data.siteId);
+    }
+
     match /payments/{docId} {
       allow read: if isSiteAccessibleMember(resource.data.siteId)
         && (
@@ -490,9 +523,25 @@ service cloud.firestore {
             && !math.isNaN(request.resource.data.amount)
             && request.resource.data.amount <= 10000000
             && request.resource.data.amount > 0
-            && isNonEmptyString(request.resource.data.get('duesId', ''))
-            && exists(/databases/$(database)/documents/dues_definitions/$(request.resource.data.duesId))
-            && get(/databases/$(database)/documents/dues_definitions/$(request.resource.data.duesId)).data.siteId == request.resource.data.siteId
+            && (
+              (
+                request.resource.data.get('chargeType', 'dues') == 'dues'
+                && isNonEmptyString(request.resource.data.get('duesId', ''))
+                && exists(/databases/$(database)/documents/dues_definitions/$(request.resource.data.duesId))
+                && get(/databases/$(database)/documents/dues_definitions/$(request.resource.data.duesId)).data.siteId == request.resource.data.siteId
+              ) || (
+                request.resource.data.get('chargeType', 'dues') == 'extra'
+                && request.resource.data.get('duesId', '') == ''
+                && isNonEmptyString(request.resource.data.get('extraChargeId', ''))
+                && exists(/databases/$(database)/documents/extra_charges/$(request.resource.data.extraChargeId))
+                && get(/databases/$(database)/documents/extra_charges/$(request.resource.data.extraChargeId)).data.siteId == request.resource.data.siteId
+                && get(/databases/$(database)/documents/extra_charges/$(request.resource.data.extraChargeId)).data.get('status', 'open') == 'open'
+                && (
+                  get(/databases/$(database)/documents/extra_charges/$(request.resource.data.extraChargeId)).data.targetApartmentId == 'all'
+                  || get(/databases/$(database)/documents/extra_charges/$(request.resource.data.extraChargeId)).data.targetApartmentId == userApartmentId()
+                )
+              )
+            )
             && isNullOrEmpty(request.resource.data, 'adminNote')
             && isNullOrEmpty(request.resource.data, 'reviewedBy')
             && (!('reviewedAt' in request.resource.data) || request.resource.data.reviewedAt == null)
@@ -508,7 +557,9 @@ service cloud.firestore {
         && request.resource.data.amount == resource.data.amount
         && request.resource.data.apartmentId == resource.data.apartmentId
         && request.resource.data.get('userId', '') == resource.data.get('userId', '')
-        && request.resource.data.duesId == resource.data.duesId;
+        && request.resource.data.duesId == resource.data.duesId
+        && request.resource.data.get('chargeType', 'dues') == resource.data.get('chargeType', 'dues')
+        && request.resource.data.get('extraChargeId', '') == resource.data.get('extraChargeId', '');
 
       allow delete: if isApprovedSiteAdmin(resource.data.siteId);
     }
