@@ -759,6 +759,17 @@ service cloud.firestore {
           && request.resource.data.get('isRead', false) == false
           && request.resource.data.get('readBy', []) is list
           && request.resource.data.get('readBy', []).size() == 0
+        )
+        || (
+          isSiteAccessibleMember(request.resource.data.siteId)
+          && userRole() in ['staff', 'guard']
+          && request.resource.data.get('isRead', false) == false
+          && request.resource.data.get('readBy', []) is list
+          && request.resource.data.get('readBy', []).size() == 0
+          && (
+            (request.resource.data.get('targetRole', '') == 'admin' && request.resource.data.get('userId', '') == '')
+            || (request.resource.data.get('targetRole', '') == '' && isNonEmptyString(request.resource.data.get('userId', '')))
+          )
         );
 
       allow update: if isSuperAdmin()

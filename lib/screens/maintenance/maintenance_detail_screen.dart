@@ -1,3 +1,4 @@
+import 'maintenance_staff_update_screen.dart';
 // P-10.3 – Canlı senkronize arıza detayı, rol bazlı durum kuralları, güvenli atama/güncelleme pencereleri ve geçmiş
 import 'package:flutter/material.dart';
 
@@ -320,7 +321,18 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
         );
         final statusButton = FilledButton.icon(
           key: const Key('update_status_button'),
-          onPressed: () => _showStatusUpdateDialog(request),
+          onPressed: () async {
+            if (!isAdmin) {
+              final result = await Navigator.of(context).push<String>(
+                MaterialPageRoute<String>(
+                  builder: (_) => MaintenanceStaffUpdateScreen(request: request),
+                ),
+              );
+              if (result != null && mounted) { await _loadLogs(); }
+              return;
+            }
+            await _showStatusUpdateDialog(request);
+          },
           icon: const Icon(Icons.edit_note_rounded),
           label: const Text('Durum Güncelle'),
         );
