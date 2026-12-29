@@ -33,9 +33,15 @@ class _PollVoteScreenState extends State<PollVoteScreen> {
 
   Future<void> _refresh() async {
     final appState = AppScope.read(context);
-    final siteId = appState.authRepository.currentUser?.siteId;
-    if (siteId == null || siteId.isEmpty) return;
-    await appState.communityRepository.loadAll(siteId);
+    final user = appState.authRepository.currentUser;
+    final siteId = user?.siteId;
+    if (user == null || siteId == null || siteId.isEmpty) return;
+    await appState.communityRepository.loadAll(
+      siteId,
+      userId: user.id,
+      roleId: user.roleId,
+      apartmentId: user.apartmentId,
+    );
   }
 
   Future<void> _vote(PollModel poll) async {

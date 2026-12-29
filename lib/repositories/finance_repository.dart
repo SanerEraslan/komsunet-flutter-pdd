@@ -169,7 +169,9 @@ class FinanceRepository extends ChangeNotifier {
       loadedStreams.add(key);
       streamErrors[key] = e.toString();
       _error = streamErrors.values.first;
-      _isLoading = false;
+      if (loadedStreams.length >= 3) {
+        _isLoading = false;
+      }
       _safeNotify();
     }
 

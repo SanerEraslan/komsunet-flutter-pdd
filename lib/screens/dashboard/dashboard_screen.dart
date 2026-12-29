@@ -122,7 +122,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             apartmentId: apartmentFilter,
             assignedTo: assignedFilter,
           ),
-        if (hasSite) appState.communityRepository.loadAll(user.siteId),
+        if (hasSite)
+          appState.communityRepository.loadAll(
+            user.siteId,
+            userId: user.id,
+            roleId: user.roleId,
+            apartmentId: user.apartmentId,
+          ),
         appState.notificationRepository.loadNotifications(
           user.id,
           siteId: user.siteId,

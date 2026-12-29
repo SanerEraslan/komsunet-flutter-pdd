@@ -35,12 +35,18 @@ class _FacilitiesManagementScreenState
   Future<void> _reload() async {
     if (_isRefreshing) return;
     final appState = AppScope.read(context);
-    final siteId = appState.authRepository.currentUser?.siteId;
-    if (siteId == null || siteId.isEmpty) return;
+    final user = appState.authRepository.currentUser;
+    final siteId = user?.siteId;
+    if (user == null || siteId == null || siteId.isEmpty) return;
 
     setState(() => _isRefreshing = true);
     try {
-      await appState.communityRepository.loadAll(siteId);
+      await appState.communityRepository.loadAll(
+        siteId,
+        userId: user.id,
+        roleId: user.roleId,
+        apartmentId: user.apartmentId,
+      );
     } catch (e) {
       if (mounted) {
         showMessage(

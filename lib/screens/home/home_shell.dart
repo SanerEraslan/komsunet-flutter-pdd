@@ -119,7 +119,12 @@ class _HomeShellState extends State<HomeShell> {
         ),
       if (hasSite)
         _runSafe(
-          appState.communityRepository.loadAll(user.siteId),
+          appState.communityRepository.loadAll(
+            user.siteId,
+            userId: user.id,
+            roleId: user.roleId,
+            apartmentId: user.apartmentId,
+          ),
           'community',
         )
       else

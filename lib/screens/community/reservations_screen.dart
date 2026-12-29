@@ -279,7 +279,12 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
     setState(() => _isRefreshing = true);
     try {
       await Future.wait([
-        appState.communityRepository.loadAll(user.siteId),
+        appState.communityRepository.loadAll(
+          user.siteId,
+          userId: user.id,
+          roleId: user.roleId,
+          apartmentId: user.apartmentId,
+        ),
         if (authRepo.isResident && hasApartment)
           appState.adminRepository.loadApartmentById(user.apartmentId!.trim())
         else if (!authRepo.isResident)
@@ -380,7 +385,10 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
         status: isAdmin ? 'confirmed' : 'pending',
         createdAt: DateTime.now(),
       );
-      await appState.communityRepository.createReservation(reservation);
+      await appState.communityRepository.createReservation(
+        reservation,
+        isAdmin: isAdmin,
+      );
       if (!isAdmin) {
         final senderSuffix =
             user.fullName.trim().isNotEmpty ? ' (${user.fullName.trim()})' : '';

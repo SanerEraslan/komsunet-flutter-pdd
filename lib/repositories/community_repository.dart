@@ -24,6 +24,8 @@ class CommunityRepository extends ChangeNotifier {
   List<ReservationModel> _reservations = [];
   String? _loadedSiteId;
   String? _loadedUserId;
+  String? _loadedRoleId;
+  String? _loadedApartmentId;
   bool _isLoading = false;
   String? _error;
 
@@ -75,6 +77,8 @@ class CommunityRepository extends ChangeNotifier {
     _loadGeneration++;
     _loadedSiteId = null;
     _loadedUserId = null;
+    _loadedRoleId = null;
+    _loadedApartmentId = null;
     _announcements = [];
     _polls = [];
     _pollVotes = [];
@@ -86,7 +90,12 @@ class CommunityRepository extends ChangeNotifier {
     await _cancelSubscriptions();
   }
 
-  Future<void> loadAll(String siteId, {String? userId}) async {
+  Future<void> loadAll(
+    String siteId, {
+    String? userId,
+    String? roleId,
+    String? apartmentId,
+  }) async {
     final trimmedSiteId = siteId.trim();
     if (trimmedSiteId.isEmpty) {
       await clear();
@@ -101,6 +110,9 @@ class CommunityRepository extends ChangeNotifier {
     final uid = (effectiveUserId != null && effectiveUserId.isNotEmpty)
         ? effectiveUserId
         : null;
+    final effectiveRole = roleId?.trim();
+    final rawAptId = apartmentId?.trim();
+    final aptId = (rawAptId != null && rawAptId.isNotEmpty) ? rawAptId : null;
 
     final gen = ++_loadGeneration;
     if (_loadedSiteId != trimmedSiteId) {
@@ -111,9 +123,18 @@ class CommunityRepository extends ChangeNotifier {
       _reservations = [];
       _loadedSiteId = trimmedSiteId;
       _loadedUserId = uid;
-    } else if (_loadedUserId != uid) {
-      _pollVotes = [];
-      _loadedUserId = uid;
+      _loadedRoleId = effectiveRole;
+      _loadedApartmentId = aptId;
+    } else {
+      if (_loadedUserId != uid) {
+        _pollVotes = [];
+        _loadedUserId = uid;
+      }
+      if (_loadedRoleId != effectiveRole || _loadedApartmentId != aptId) {
+        _reservations = [];
+        _loadedRoleId = effectiveRole;
+        _loadedApartmentId = aptId;
+      }
     }
 
     _isLoading = true;
@@ -143,7 +164,9 @@ class CommunityRepository extends ChangeNotifier {
       loadedStreams.add(key);
       streamErrors[key] = e.toString();
       _error = streamErrors.values.first;
-      _isLoading = false;
+      if (loadedStreams.length >= 5) {
+        _isLoading = false;
+      }
       _safeNotify();
     }
 
@@ -212,19 +235,42 @@ class CommunityRepository extends ChangeNotifier {
           onError: (Object e) => handleError('facilities', e),
         );
 
-    _reservationsSub = _firestore
-        .collection('reservations')
-        .where('siteId', isEqualTo: trimmedSiteId)
-        .snapshots()
-        .listen(
-          (snap) => handleSnapshot(
-            'reservations',
-            () => _reservations = snap.docs
-                .map((d) => ReservationModel.fromMap(d.data(), d.id))
-                .toList(),
-          ),
-          onError: (Object e) => handleError('reservations', e),
-        );
+    if (effectiveRole == 'admin') {
+      _reservationsSub = _firestore
+          .collection('reservations')
+          .where('siteId', isEqualTo: trimmedSiteId)
+          .snapshots()
+          .listen(
+            (snap) => handleSnapshot(
+              'reservations',
+              () => _reservations = snap.docs
+                  .map((d) => ReservationModel.fromMap(d.data(), d.id))
+                  .toList(),
+            ),
+            onError: (Object e) => handleError('reservations', e),
+          );
+    } else if (effectiveRole == 'resident' && aptId != null) {
+      _reservationsSub = _firestore
+          .collection('reservations')
+          .where('siteId', isEqualTo: trimmedSiteId)
+          .where('apartmentId', isEqualTo: aptId)
+          .snapshots()
+          .listen(
+            (snap) => handleSnapshot(
+              'reservations',
+              () => _reservations = snap.docs
+                  .map((d) => ReservationModel.fromMap(d.data(), d.id))
+                  .toList(),
+            ),
+            onError: (Object e) => handleError('reservations', e),
+          );
+    } else {
+      _reservations = [];
+      loadedStreams.add('reservations');
+      if (loadedStreams.length >= 5) {
+        _isLoading = false;
+      }
+    }
   }
 
   PollVoteModel? getUserVote(String pollId, String userId) {
@@ -280,7 +326,28 @@ class CommunityRepository extends ChangeNotifier {
   }
 
   Future<void> createPoll(PollModel model) async {
-    await _firestore.collection('polls').add(model.toMap());
+    final data = model.toMap();
+    final counts = <String, int>{};
+    final rawCounts = data['optionCounts'];
+    if (rawCounts is Map) {
+      rawCounts.forEach((key, value) {
+        if (key is String && value is num) {
+          counts[key] = value.toInt();
+        }
+      });
+    }
+    for (final opt in model.options) {
+      if (opt is Map) {
+        final optId = (opt['id'] as String?)?.trim() ?? '';
+        if (optId.isNotEmpty &&
+            optId.length <= 128 &&
+            !const {'__proto__', 'constructor', 'prototype'}.contains(optId)) {
+          counts.putIfAbsent(optId, () => 0);
+        }
+      }
+    }
+    data['optionCounts'] = counts;
+    await _firestore.collection('polls').add(data);
   }
 
   Future<void> togglePollActive(String pollId, bool isActive) async {
@@ -307,7 +374,8 @@ class CommunityRepository extends ChangeNotifier {
         userId.isEmpty) {
       throw const RepositoryException('Geçersiz oy bilgisi.');
     }
-    if (optionId.length > 128) {
+    if (optionId.length > 128 ||
+        const {'__proto__', 'constructor', 'prototype'}.contains(optionId)) {
       throw const RepositoryException('Geçersiz anket seçeneği.');
     }
     if (voteId != '${pollId}_$userId') {
@@ -576,19 +644,40 @@ class CommunityRepository extends ChangeNotifier {
     }
   }
 
-  Future<void> createReservation(ReservationModel model) async {
+  Future<void> createReservation(
+    ReservationModel model, {
+    bool isAdmin = false,
+  }) async {
+    if (model.startTime.isBefore(DateTime.now())) {
+      throw const RepositoryException('Başlangıç saati geçmişte olamaz.');
+    }
     if (!model.endTime.isAfter(model.startTime)) {
       throw const RepositoryException(
         'Bitiş saati başlangıç saatinden sonra olmalıdır.',
       );
     }
     final facility = await _fetchFacility(model.facilityId);
-    await _ensureCapacityAvailable(
-      facility: facility,
-      startTime: model.startTime,
-      endTime: model.endTime,
-      guestCount: model.guestCount,
-    );
+    if (!facility.isActive) {
+      throw const RepositoryException(
+        'Bu ortak alan şu anda rezervasyona kapalı.',
+      );
+    }
+    if (model.guestCount < 1) {
+      throw const RepositoryException('Kişi sayısı en az 1 olmalıdır.');
+    }
+    if (model.guestCount > facility.maxCapacity) {
+      throw RepositoryException(
+        'Kişi sayısı tesisin maksimum kapasitesini (${facility.maxCapacity} kişi) aşamaz.',
+      );
+    }
+    if (isAdmin) {
+      await _ensureCapacityAvailable(
+        facility: facility,
+        startTime: model.startTime,
+        endTime: model.endTime,
+        guestCount: model.guestCount,
+      );
+    }
     await _firestore.collection('reservations').add(model.toMap());
   }
 
@@ -642,10 +731,10 @@ class CommunityRepository extends ChangeNotifier {
 
   Future<void> cancelReservation(String reservationId) async {
     if (reservationId.trim().isEmpty) return;
-    await _firestore
-        .collection('reservations')
-        .doc(reservationId)
-        .update({'status': 'cancelled'});
+    await _firestore.collection('reservations').doc(reservationId).update({
+      'status': 'cancelled',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   @override

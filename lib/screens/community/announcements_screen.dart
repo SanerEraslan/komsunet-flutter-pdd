@@ -46,7 +46,13 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       return;
     }
 
-    await repo.loadAll(siteId);
+    final authUser = AppScope.read(context).authRepository.currentUser;
+    await repo.loadAll(
+      siteId,
+      userId: authUser?.id,
+      roleId: authUser?.roleId,
+      apartmentId: authUser?.apartmentId,
+    );
   }
 
   Color _categoryColor(String category) {

@@ -254,12 +254,14 @@ service cloud.firestore {
         && exists(facPath)
         && get(facPath).data.siteId == data.siteId
         && get(facPath).data.get('isActive', false) == true
+        && get(facPath).data.get('maxCapacity', 0) is int
+        && get(facPath).data.get('maxCapacity', 0) > 0
         && data.get('guestCount', 0) is int
         && data.guestCount >= 1
-        && data.guestCount <= get(facPath).data.maxCapacity
+        && data.guestCount <= get(facPath).data.get('maxCapacity', 0)
         && data.get('startTime', null) is timestamp
         && data.get('endTime', null) is timestamp
-        && data.startTime >= request.time
+        && data.startTime >= request.time - duration.value(2, 'm')
         && data.endTime > data.startTime;
     }
 
