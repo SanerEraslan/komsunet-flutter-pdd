@@ -831,9 +831,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
               r.status != 'cancelled',
         )
         .toList();
-    final announcements = _sortedAnnouncements(
-      appState.communityRepository.announcements,
-    ).take(5).toList();
 
     final matches = <ApartmentModel>[];
     if (_searchedPlate && _lastPlateQuery.isNotEmpty) {
@@ -856,9 +853,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
           .toList();
     }
 
+    final highPriorityTasks = assignedTasks
+        .where((r) => r.priority == 'high')
+        .length;
+    final allAnnouncements = _sortedAnnouncements(
+      appState.communityRepository.announcements,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _buildGrid(context, [
+          _buildStatTile(
+            icon: Icons.assignment_ind_outlined,
+            title: 'Atanan Görevler',
+            value: '${assignedTasks.length}',
+            color: Colors.indigo,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MaintenanceListScreen(),
+              ),
+            ),
+          ),
+          _buildStatTile(
+            icon: Icons.priority_high_rounded,
+            title: 'Yüksek Öncelikli İşler',
+            value: '$highPriorityTasks',
+            color: Colors.red,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const MaintenanceListScreen(),
+              ),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -953,59 +982,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [_buildAssignedTasksSection(context, assignedTasks)],
-            ),
+            child: _buildAssignedTasksSection(context, assignedTasks),
           ),
         ),
-        const SizedBox(height: 20),
-        Text(
-          'Son Duyurular',
-          style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        if (announcements.isEmpty)
-          const EmptyState(
-            icon: Icons.campaign_outlined,
-            message: 'Henüz duyuru bulunmuyor.',
-          )
-        else
-          ...announcements.map((a) {
-            final color = _categoryColor(a.category);
-            return Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: color.withValues(alpha: 0.14),
-                  foregroundColor: color,
-                  child: Icon(
-                    a.isPinned
-                        ? Icons.push_pin_rounded
-                        : a.category == 'Acil'
-                        ? Icons.warning_amber_rounded
-                        : Icons.campaign_rounded,
-                  ),
-                ),
-                title: Text(
-                  a.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                subtitle: Text(
-                  '${a.category} • ${DateFormatter.formatDate(a.createdAt)}',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _showAnnouncementSheet(context, a),
-              ),
-            );
-          }),
+        _buildHighlightedAnnouncement(context, allAnnouncements),
       ],
     );
   }
