@@ -860,9 +860,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final matches = <ApartmentModel>[];
     if (_searchedPlate && _lastPlateQuery.isNotEmpty) {
       for (final apt in apartments) {
-        final hasPlate = apt.licensePlates.any(
-          (p) => _normalizePlate(p) == _lastPlateQuery,
-        );
+        final hasPlate = apt.licensePlates.any((p) {
+          final norm = _normalizePlate(p);
+          return norm == _lastPlateQuery || norm.contains(_lastPlateQuery);
+        });
         if (hasPlate) {
           matches.add(apt);
         }
@@ -981,24 +982,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.assignment_outlined),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Atanan Görevler',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    Text(
-                      '${assignedTasks.length} aktif',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
+                _buildAssignedTasksSection(context, assignedTasks),
                 ),
                 const SizedBox(height: 8),
                 if (assignedTasks.isEmpty)
@@ -1091,6 +1075,70 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+Widget _buildAssignedTasksSection(
+BuildContext context,
+List<dynamic> tasks,
+) {
+return Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    Row(
+      children: [
+        Expanded(
+          child: Text(
+            'Atanan Görevler',
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.bold),
+          ),
+        ),
+        Text(
+          '${tasks.length} aktif',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    ),
+    const SizedBox(height: 8),
+    if (tasks.isEmpty)
+      const Text('Üzerinizde açık görev bulunmuyor.')
+    else
+      ...tasks.take(3).map((task) {
+        final status = (task.status ?? '').toString();
+        final title = (task.title ?? '').toString();
+        final statusText = switch (status) {
+          'in_progress' => 'İşlemde',
+          'assigned' => 'Atandı',
+          _ => status,
+        };
+        return InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<String>(
+              builder: (_) => MaintenanceStaffUpdateScreen(request: task),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '• $title ($statusText)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
+          ),
+        );
+      }),
+  ],
+);
+}
   String _roleLabel(String roleId) {
     switch (roleId) {
       case 'admin':
