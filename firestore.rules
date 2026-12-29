@@ -380,7 +380,7 @@ service cloud.firestore {
           && request.resource.data.siteId == resource.data.siteId
           && isRoleTransitionValid(resource.data, request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['roleId', 'apartmentId', 'isApproved', 'isActive', 'everStaffOrGuard', 'updatedAt'])
+            .hasOnly(['roleId', 'apartmentId', 'requestedBlockId', 'requestedBlockName', 'requestedDoorNumber', 'isApproved', 'isActive', 'everStaffOrGuard', 'updatedAt'])
         ) || (
           isOwner(userId)
           && resource.data.get('isActive', false) == true
