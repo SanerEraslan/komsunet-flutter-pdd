@@ -18,6 +18,7 @@ import '../finance/dues_list_screen.dart';
 import '../finance/extra_charges_screen.dart';
 import '../finance/payment_submit_screen.dart';
 import '../maintenance/maintenance_list_screen.dart';
+import '../maintenance/maintenance_staff_update_screen.dart';
 import '../settings/notifications_settings_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -1004,20 +1005,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const Text('Üzerinizde açık görev bulunmuyor.')
                 else
                   ...assignedTasks.take(3).map((task) {
-                    final statusText = switch (task.status) {
-                      'assigned' => 'Atandı',
-                      'in_progress' => 'İşlemde',
-                      _ => 'Açık',
-                    };
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        '• ${task.title} ($statusText)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                final statusText = switch (task.status) {
+                  'assigned' => 'Atandı',
+                  'in_progress' => 'İşlemde',
+                  _ => 'Açık',
+                };
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<String>(
+                        builder: (_) => MaintenanceStaffUpdateScreen(request: task),
                       ),
-                    );
-                  }),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '• ${task.title} ($statusText)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(Icons.chevron_right, size: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
               ],
             ),
           ),
