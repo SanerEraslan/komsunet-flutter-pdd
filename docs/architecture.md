@@ -2,10 +2,10 @@
 
 ## 1. Katmanlı Yapı
 
-Proje `lib/` altında 64 Dart dosyasından oluşur ve sorumlulukları net biçimde ayırır:
+Proje `lib/` altında 66 Dart dosyasından oluşur ve sorumlulukları net biçimde ayırır:
 
 - `lib/core/` — Tema (`app_theme.dart`), doğrulama (`validators.dart`), finans hesapları (`finance_calculator.dart`) ve tarih/para formatlama (`date_formatter.dart`).
-- `lib/models/` — Firestore belgelerini tip güvenli haritalayan 19 model sınıfı.
+- `lib/models/` — Firestore belgelerini tip güvenli haritalayan 20 model sınıfı.
 - `lib/services/` — FirebaseAuth (`auth_service.dart`) ve byte tabanlı Storage (`storage_service.dart`) sarmalayıcıları (lazy instance).
 - `lib/repositories/` — İş kurallarını, canlı `snapshots()` aboneliklerini ve yazma doğrulamalarını yöneten 6 repository sınıfı + `RepositoryException`.
 - `lib/providers/` — `InheritedNotifier` tabanlı `AppScope` ile bağımlılık paylaşımı ve merkezi oturum temizliği (`clear()`).

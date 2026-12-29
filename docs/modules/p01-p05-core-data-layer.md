@@ -35,7 +35,7 @@
 - `lib/repositories/repository_exception.dart` (`P-5.0`) — Repository katmanı özel hata sınıfı.
 - `lib/repositories/auth_repository.dart` (`P-5.1`) — Oturum, kayıt, kurulum koduyla yönetici kaydı (Yol B) ve site aktiflik kontrolü.
 - `lib/repositories/admin_repository.dart` (`P-5.2`) — Oturum temizliği, yarış koruması, site/blok/daire ve `super_admin` platform yönetimi.
-- `lib/repositories/finance_repository.dart` (`P-5.3`) — Canlı finans akışı (`dues_definitions`, `payments`, `expenses`), daire filtresi ve yeniden ödeme bildirimi. `handleError` içinde 3 akış tamamlanmadan `_isLoading = false` yapılmaz (`a4b57e4`).
+- `lib/repositories/finance_repository.dart` (`P-5.3`) — Canlı finans akışı (`dues_definitions`, `payments`, `expenses` ve bileşik index gerektirmeyen iki eşitlik sorgulu `extra_charges`), daire filtresi, deterministik aylık tek aidat (`siteId_YYYY_MM`, `f8ea22b`), `createExtraCharge`/`cancelExtraCharge`/`submitExtraChargePayment` (`a994b89`) ve yeniden ödeme bildirimi. `handleError` içinde yönetici 4 / sakin 5 akış tamamlanmadan `_isLoading = false` yapılmaz.
 - `lib/repositories/maintenance_repository.dart` (`P-5.4`) — Canlı arıza talepleri ve `staff` sorgu uyumu.
 - `lib/repositories/community_repository.dart` (`P-5.5`) — Duyuru, anket, oy, tesis ve rezervasyon akışı:
   - `loadAll(siteId, {userId, roleId, apartmentId})`: `admin` tüm site rezervasyonlarını, `resident` yalnızca `apartmentId` eşleşenleri dinler; eksik rol veya `apartmentId` durumunda fail-closed boş bırakır.
