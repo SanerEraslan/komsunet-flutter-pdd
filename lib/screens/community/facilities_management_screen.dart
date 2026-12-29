@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../models/facility_model.dart';
 import '../../providers/app_scope.dart';
 import '../../widgets/confirm_dialog.dart';
@@ -21,6 +22,7 @@ class FacilitiesManagementScreen extends StatefulWidget {
 class _FacilitiesManagementScreenState
     extends State<FacilitiesManagementScreen> {
   final Set<String> _processingFacilityIds = {};
+  bool _isRefreshing = false;
 
   String _formatError(Object e) {
     final text = e.toString().trim();
@@ -31,10 +33,25 @@ class _FacilitiesManagementScreenState
   }
 
   Future<void> _reload() async {
+    if (_isRefreshing) return;
     final appState = AppScope.read(context);
     final siteId = appState.authRepository.currentUser?.siteId;
     if (siteId == null || siteId.isEmpty) return;
-    await appState.communityRepository.loadAll(siteId);
+
+    setState(() => _isRefreshing = true);
+    try {
+      await appState.communityRepository.loadAll(siteId);
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+          context,
+          'Ortak alanlar yenilenemedi: ${_formatError(e)}',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
+    }
   }
 
   int _upcomingActiveReservationCount(String facilityId) {
@@ -174,8 +191,14 @@ class _FacilitiesManagementScreenState
         actions: [
           IconButton(
             tooltip: 'Yenile',
-            icon: const Icon(Icons.refresh),
-            onPressed: _reload,
+            icon: _isRefreshing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            onPressed: _isRefreshing ? null : _reload,
           ),
         ],
       ),
@@ -197,138 +220,168 @@ class _FacilitiesManagementScreenState
                 )
               : facilities.isEmpty
                   ? _buildRefreshableEmpty()
-                  : RefreshIndicator(
-                      onRefresh: _reload,
-                      child: ListView.builder(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                        itemCount: facilities.length,
-                        itemBuilder: (context, index) {
-                          final facility = facilities[index];
-                          final isProcessing =
-                              _processingFacilityIds.contains(facility.id);
-                          final upcomingCount = communityRepo.reservations
-                              .where(
-                                (r) =>
-                                    r.facilityId == facility.id &&
-                                    (r.status == 'pending' ||
-                                        r.status == 'confirmed') &&
-                                    r.endTime.isAfter(now),
-                              )
-                              .length;
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isDesktop = MediaQuery.sizeOf(context).width >=
+                            AppTheme.desktopBreakpoint;
+                        final baseHPad = isDesktop ? 24.0 : 16.0;
+                        final extraHPad =
+                            (constraints.maxWidth - AppTheme.maxContentWidth) /
+                                2;
+                        final hPad =
+                            extraHPad > baseHPad ? extraHPad : baseHPad;
+                        final topPad = isDesktop ? 20.0 : 16.0;
 
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
+                        return RefreshIndicator(
+                          onRefresh: _reload,
+                          child: ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: EdgeInsets.fromLTRB(hPad, topPad, hPad, 96),
+                            itemCount: facilities.length,
+                            itemBuilder: (context, index) {
+                              final facility = facilities[index];
+                              final isProcessing =
+                                  _processingFacilityIds.contains(facility.id);
+                              final upcomingCount = communityRepo.reservations
+                                  .where(
+                                    (r) =>
+                                        r.facilityId == facility.id &&
+                                        (r.status == 'pending' ||
+                                            r.status == 'confirmed') &&
+                                        r.endTime.isAfter(now),
+                                  )
+                                  .length;
+
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Expanded(
-                                        child: Text(
-                                          facility.name,
-                                          style: const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      StatusChip(
-                                        label: facility.isActive
-                                            ? 'Aktif'
-                                            : 'Pasif',
-                                        color: facility.isActive
-                                            ? Colors.green
-                                            : Colors.grey,
-                                      ),
-                                    ],
-                                  ),
-                                  if (facility.description
-                                      .trim()
-                                      .isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(facility.description.trim()),
-                                  ],
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 12,
-                                    runSpacing: 4,
-                                    children: [
-                                      Text(
-                                        'Saat: ${facility.openTime} - ${facility.closeTime}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ),
-                                      Text(
-                                        'Kapasite: ${facility.maxCapacity} kişi',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall,
-                                      ),
-                                      if (upcomingCount > 0)
-                                        Text(
-                                          'Aktif/bekleyen: $upcomingCount rezervasyon',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall
-                                              ?.copyWith(
-                                                color: Theme.of(context)
-                                                    .colorScheme
-                                                    .primary,
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              facility.name,
+                                              style: const TextStyle(
+                                                fontSize: 16,
                                                 fontWeight: FontWeight.w600,
                                               ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          StatusChip(
+                                            label: facility.isActive
+                                                ? 'Aktif'
+                                                : 'Pasif',
+                                            color: facility.isActive
+                                                ? Colors.green
+                                                : Colors.grey,
+                                          ),
+                                        ],
+                                      ),
+                                      if (facility.description
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                        const SizedBox(height: 6),
+                                        Text(facility.description.trim()),
+                                      ],
+                                      const SizedBox(height: 8),
+                                      Wrap(
+                                        spacing: 12,
+                                        runSpacing: 4,
+                                        children: [
+                                          Text(
+                                            'Saat: ${facility.openTime} - ${facility.closeTime}',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall,
+                                          ),
+                                          Text(
+                                            'Kapasite: ${facility.maxCapacity} kişi',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall,
+                                          ),
+                                          if (upcomingCount > 0)
+                                            Text(
+                                              'Aktif/bekleyen: $upcomingCount rezervasyon',
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall
+                                                  ?.copyWith(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .primary,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                        ],
+                                      ),
+                                      if (isAdmin) ...[
+                                        const Divider(height: 20),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Row(
+                                                children: [
+                                                  const Flexible(
+                                                    child: Text(
+                                                      'Rezervasyona açık',
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  Switch(
+                                                    value: facility.isActive,
+                                                    onChanged: isProcessing
+                                                        ? null
+                                                        : (val) =>
+                                                            _toggleActive(
+                                                              facility,
+                                                              val,
+                                                            ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            if (isProcessing)
+                                              const SizedBox(
+                                                width: 18,
+                                                height: 18,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                ),
+                                              )
+                                            else
+                                              IconButton(
+                                                tooltip: 'Sil',
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .error,
+                                                icon: const Icon(
+                                                  Icons.delete_outline,
+                                                ),
+                                                onPressed: () =>
+                                                    _confirmDelete(facility),
+                                              ),
+                                          ],
                                         ),
+                                      ],
                                     ],
                                   ),
-                                  if (isAdmin) ...[
-                                    const Divider(height: 20),
-                                    Row(
-                                      children: [
-                                        const Text('Rezervasyona açık'),
-                                        const SizedBox(width: 8),
-                                        Switch(
-                                          value: facility.isActive,
-                                          onChanged: isProcessing
-                                              ? null
-                                              : (val) =>
-                                                  _toggleActive(facility, val),
-                                        ),
-                                        const Spacer(),
-                                        if (isProcessing)
-                                          const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        else
-                                          IconButton(
-                                            tooltip: 'Sil',
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .error,
-                                            icon: const Icon(
-                                              Icons.delete_outline,
-                                            ),
-                                            onPressed: () =>
-                                                _confirmDelete(facility),
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                                ),
+                              );
+                            },
+                          ),
+                        );
+                      },
                     ),
     );
   }
@@ -493,116 +546,120 @@ class _AddFacilityDialogState extends State<_AddFacilityDialog> {
 
     return AlertDialog(
       title: const Text('Yeni Ortak Alan'),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: _presets
-                    .map(
-                      (preset) => ActionChip(
-                        label: Text(preset),
-                        onPressed: _isSaving
-                            ? null
-                            : () {
-                                _nameController.value = TextEditingValue(
-                                  text: preset,
-                                  selection: TextSelection.collapsed(
-                                    offset: preset.length,
-                                  ),
-                                );
-                              },
-                      ),
-                    )
-                    .toList(),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('facility_name_field'),
-                controller: _nameController,
-                enabled: !_isSaving,
-                decoration: const InputDecoration(
-                  labelText: 'Alan Adı',
-                  hintText: 'Örn: Yüzme Havuzu',
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppTheme.maxFormWidth),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _presets
+                      .map(
+                        (preset) => ActionChip(
+                          label: Text(preset),
+                          onPressed: _isSaving
+                              ? null
+                              : () {
+                                  _nameController.value = TextEditingValue(
+                                    text: preset,
+                                    selection: TextSelection.collapsed(
+                                      offset: preset.length,
+                                    ),
+                                  );
+                                },
+                        ),
+                      )
+                      .toList(),
                 ),
-                validator: (v) {
-                  final trimmed = v?.trim() ?? '';
-                  if (trimmed.isEmpty) {
-                    return 'Alan adı zorunludur.';
-                  }
-                  if (widget.existingNames.contains(trimmed.toLowerCase())) {
-                    return 'Bu isimde bir ortak alan zaten mevcut.';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('facility_desc_field'),
-                controller: _descController,
-                enabled: !_isSaving,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Açıklama (opsiyonel)',
-                  hintText: 'Kullanım kuralları veya konum bilgisi',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('facility_capacity_field'),
-                controller: _capacityController,
-                enabled: !_isSaving,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(
-                  labelText: 'Maksimum Kapasite (kişi)',
-                ),
-                validator: (v) {
-                  final parsed = int.tryParse(v?.trim() ?? '');
-                  if (parsed == null || parsed <= 0) {
-                    return '1 veya daha büyük bir sayı giriniz.';
-                  }
-                  if (parsed > 1000) {
-                    return 'Kapasite en fazla 1000 olabilir.';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _buildTimeCard(
-                      label: 'Açılış Saati',
-                      time: _openTime,
-                      onTap: _isSaving ? null : () => _pickTime(isOpen: true),
-                    ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('facility_name_field'),
+                  controller: _nameController,
+                  enabled: !_isSaving,
+                  decoration: const InputDecoration(
+                    labelText: 'Alan Adı',
+                    hintText: 'Örn: Yüzme Havuzu',
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _buildTimeCard(
-                      label: 'Kapanış Saati',
-                      time: _closeTime,
-                      onTap: _isSaving ? null : () => _pickTime(isOpen: false),
+                  validator: (v) {
+                    final trimmed = v?.trim() ?? '';
+                    if (trimmed.isEmpty) {
+                      return 'Alan adı zorunludur.';
+                    }
+                    if (widget.existingNames.contains(trimmed.toLowerCase())) {
+                      return 'Bu isimde bir ortak alan zaten mevcut.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('facility_desc_field'),
+                  controller: _descController,
+                  enabled: !_isSaving,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Açıklama (opsiyonel)',
+                    hintText: 'Kullanım kuralları veya konum bilgisi',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('facility_capacity_field'),
+                  controller: _capacityController,
+                  enabled: !_isSaving,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(
+                    labelText: 'Maksimum Kapasite (kişi)',
+                  ),
+                  validator: (v) {
+                    final parsed = int.tryParse(v?.trim() ?? '');
+                    if (parsed == null || parsed <= 0) {
+                      return '1 veya daha büyük bir sayı giriniz.';
+                    }
+                    if (parsed > 1000) {
+                      return 'Kapasite en fazla 1000 olabilir.';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildTimeCard(
+                        label: 'Açılış Saati',
+                        time: _openTime,
+                        onTap: _isSaving ? null : () => _pickTime(isOpen: true),
+                      ),
                     ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildTimeCard(
+                        label: 'Kapanış Saati',
+                        time: _closeTime,
+                        onTap:
+                            _isSaving ? null : () => _pickTime(isOpen: false),
+                      ),
+                    ),
+                  ],
+                ),
+                if (hoursError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    hoursError,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                   ),
                 ],
-              ),
-              if (hoursError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  hoursError,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                ),
               ],
-            ],
+            ),
           ),
         ),
       ),

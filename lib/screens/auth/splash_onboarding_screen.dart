@@ -1,6 +1,7 @@
 // P-6.1 – KomşuNet tanıtım ekranı ve oturum/onay/site aktiflik durumuna göre yönlendiren AuthGate
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../models/user_model.dart';
 import '../../providers/app_scope.dart';
 import '../../widgets/confirm_dialog.dart';
@@ -210,88 +211,110 @@ class _AccountStatusScreenState extends State<_AccountStatusScreen> {
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    color: bgColor,
-                    borderRadius: BorderRadius.circular(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: AppTheme.maxFormWidth,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 88,
+                    height: 88,
+                    decoration: BoxDecoration(
+                      color: bgColor,
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Icon(icon, size: 46, color: accentColor),
                   ),
-                  child: Icon(icon, size: 46, color: accentColor),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  title,
-                  style: textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
+                  const SizedBox(height: 24),
+                  Text(
+                    title,
+                    style: textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 12),
-                StatusChip(label: roleText, color: accentColor),
-                const SizedBox(height: 16),
-                Text(
-                  description,
-                  style: textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
+                  const SizedBox(height: 12),
+                  StatusChip(label: roleText, color: accentColor),
+                  const SizedBox(height: 16),
+                  Text(
+                    description,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 20),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        if (widget.user.fullName.trim().isNotEmpty)
-                          Text(
-                            widget.user.fullName.trim(),
-                            style: textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        if (widget.user.email.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            widget.user.email,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ],
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            if (widget.user.fullName.trim().isNotEmpty)
+                              Text(
+                                widget.user.fullName.trim(),
+                                style: textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            if (widget.user.email.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                widget.user.email,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 24),
-                FilledButton.icon(
-                  key: const Key('account_status_refresh_button'),
-                  onPressed:
-                      (_isRefreshing || _isSigningOut) ? null : _checkStatus,
-                  icon: _isRefreshing
-                      ? const SizedBox(
-                          height: 18,
-                          width: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh),
-                  label: const Text('Durumu Kontrol Et'),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  key: const Key('account_status_logout_button'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.error,
-                    side: BorderSide(color: colorScheme.error),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      key: const Key('account_status_refresh_button'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 48),
+                      ),
+                      onPressed: (_isRefreshing || _isSigningOut)
+                          ? null
+                          : _checkStatus,
+                      icon: _isRefreshing
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh),
+                      label: const Text('Durumu Kontrol Et'),
+                    ),
                   ),
-                  onPressed: (_isRefreshing || _isSigningOut) ? null : _signOut,
-                  icon: const Icon(Icons.logout_rounded),
-                  label: const Text('Çıkış Yap'),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      key: const Key('account_status_logout_button'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 48),
+                        foregroundColor: colorScheme.error,
+                        side: BorderSide(color: colorScheme.error),
+                      ),
+                      onPressed:
+                          (_isRefreshing || _isSigningOut) ? null : _signOut,
+                      icon: const Icon(Icons.logout_rounded),
+                      label: const Text('Çıkış Yap'),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -310,81 +333,114 @@ class SplashOnboardingScreen extends StatelessWidget {
 
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-          child: Column(
-            children: [
-              const Spacer(),
-              Container(
-                width: 112,
-                height: 112,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(28),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (constraints.maxHeight - 64).clamp(
+                    0.0,
+                    double.infinity,
+                  ),
                 ),
-                child: Icon(
-                  Icons.apartment_rounded,
-                  size: 64,
-                  color: colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 28),
-              Text(
-                'KomşuNet',
-                style: textTheme.headlineLarge?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Akıllı Site ve Apartman Yönetim Sistemi',
-                style: textTheme.titleMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Aidat takibi, arıza bildirimi, duyurular, anketler ve ortak alan rezervasyonları tek platformda.',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const Spacer(),
-              FilledButton(
-                key: const Key('onboarding_login_button'),
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const LoginScreen(),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: AppTheme.maxFormWidth,
                     ),
-                  );
-                },
-                child: const Text('Giriş Yap'),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                key: const Key('onboarding_register_button'),
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const RegisterScreen(),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 112,
+                          height: 112,
+                          decoration: BoxDecoration(
+                            color: colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(28),
+                          ),
+                          child: Icon(
+                            Icons.apartment_rounded,
+                            size: 64,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        Text(
+                          'KomşuNet',
+                          style: textTheme.headlineLarge?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: colorScheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Akıllı Site ve Apartman Yönetim Sistemi',
+                          style: textTheme.titleMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          'Aidat takibi, arıza bildirimi, duyurular, anketler ve ortak alan rezervasyonları tek platformda.',
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 40),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            key: const Key('onboarding_login_button'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 48),
+                            ),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const LoginScreen(),
+                                ),
+                              );
+                            },
+                            child: const Text('Giriş Yap'),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton(
+                            key: const Key('onboarding_register_button'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 48),
+                            ),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const RegisterScreen(),
+                                ),
+                              );
+                            },
+                            child: const Text('Kayıt Ol'),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Sitenize ait hesapla güvenle bağlanın',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.outline,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ],
                     ),
-                  );
-                },
-                child: const Text('Kayıt Ol'),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Sitenize ait hesapla güvenle bağlanın',
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.outline,
+                  ),
                 ),
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );

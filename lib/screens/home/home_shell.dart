@@ -1,6 +1,7 @@
-// P-7.1 – Role göre alt menülü, canlı rozetli ve güvenli yüklemeli ana kabuk (HomeShell)
+// P-7.1 – Role göre responsive menülü (mobil NavigationBar / masaüstü NavigationRail), canlı rozetli ve güvenli yüklemeli ana kabuk (HomeShell)
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../models/user_model.dart';
 import '../../providers/app_scope.dart';
 import '../community/announcements_screen.dart';
@@ -58,7 +59,8 @@ class _HomeShellState extends State<HomeShell> {
     final hasSite = user.siteId.trim().isNotEmpty;
     final hasApartment =
         user.apartmentId != null && user.apartmentId!.trim().isNotEmpty;
-    final apartmentFilter = authRepo.isResident ? user.apartmentId : null;
+    final apartmentFilter =
+        authRepo.isResident ? user.apartmentId?.trim() : null;
     final assignedFilter =
         (authRepo.isStaff || authRepo.isGuard) ? user.id : null;
 
@@ -76,12 +78,17 @@ class _HomeShellState extends State<HomeShell> {
           appState.adminRepository.loadUsers(user.siteId),
           'users',
         ),
+      if (hasSite && (authRepo.isAdmin || authRepo.isGuard))
+        _runSafe(
+          appState.adminRepository.loadBlocks(user.siteId),
+          'blocks',
+        ),
       if (hasSite && authRepo.isResident && hasApartment)
         _runSafe(
           appState.adminRepository.loadApartmentById(user.apartmentId!.trim()),
           'apartments',
         )
-      else if (hasSite)
+      else if (hasSite && !authRepo.isResident)
         _runSafe(
           appState.adminRepository.loadApartments(user.siteId),
           'apartments',
@@ -133,6 +140,82 @@ class _HomeShellState extends State<HomeShell> {
     return Badge(
       label: Text(badgeCount > 99 ? '99+' : '$badgeCount'),
       child: Icon(icon),
+    );
+  }
+
+  String _roleLabel({
+    required bool isAdmin,
+    required bool isStaff,
+    required bool isGuard,
+  }) {
+    if (isAdmin) return 'Site Yöneticisi';
+    if (isStaff) return 'Personel';
+    if (isGuard) return 'Güvenlik';
+    return 'Daire Sakini';
+  }
+
+  Widget _buildRailHeader(
+    BuildContext context, {
+    required bool extended,
+    required String roleLabel,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final logoBox = Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        color: colorScheme.primary,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(
+        Icons.apartment_rounded,
+        color: colorScheme.onPrimary,
+        size: 22,
+      ),
+    );
+
+    if (!extended) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 16, bottom: 20),
+        child: logoBox,
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 22),
+      child: SizedBox(
+        width: 196,
+        child: Row(
+          children: [
+            logoBox,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'KomşuNet',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    roleLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -188,27 +271,102 @@ class _HomeShellState extends State<HomeShell> {
     );
 
     final safeIndex = _selectedIndex >= navItems.length ? 0 : _selectedIndex;
+    final pages = navItems.map((item) => item.page).toList();
+    final roleLabel = _roleLabel(
+      isAdmin: authRepo.isAdmin,
+      isStaff: authRepo.isStaff,
+      isGuard: authRepo.isGuard,
+    );
 
-    return Scaffold(
-      body: IndexedStack(
-        index: safeIndex,
-        children: navItems.map((item) => item.page).toList(),
-      ),
-      bottomNavigationBar: NavigationBar(
-        key: const Key('home_navigation_bar'),
-        selectedIndex: safeIndex,
-        onDestinationSelected: (index) =>
-            setState(() => _selectedIndex = index),
-        destinations: navItems
-            .map(
-              (item) => NavigationDestination(
-                icon: _buildNavIcon(item.icon, item.badgeCount),
-                selectedIcon: _buildNavIcon(item.selectedIcon, item.badgeCount),
-                label: item.label,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth >= AppTheme.desktopBreakpoint;
+        final isExtended =
+            constraints.maxWidth >= AppTheme.expandedRailBreakpoint;
+
+        if (isDesktop) {
+          return Scaffold(
+            body: SafeArea(
+              child: Row(
+                children: [
+                  NavigationRail(
+                    key: const Key('home_navigation_rail'),
+                    selectedIndex: safeIndex,
+                    extended: isExtended,
+                    minWidth: 76,
+                    minExtendedWidth: 232,
+                    groupAlignment: -0.9,
+                    labelType: isExtended
+                        ? NavigationRailLabelType.none
+                        : NavigationRailLabelType.all,
+                    leading: _buildRailHeader(
+                      context,
+                      extended: isExtended,
+                      roleLabel: roleLabel,
+                    ),
+                    onDestinationSelected: (index) =>
+                        setState(() => _selectedIndex = index),
+                    destinations: navItems
+                        .map(
+                          (item) => NavigationRailDestination(
+                            icon: _buildNavIcon(item.icon, item.badgeCount),
+                            selectedIcon: _buildNavIcon(
+                              item.selectedIcon,
+                              item.badgeCount,
+                            ),
+                            label: Text(item.label),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const VerticalDivider(width: 1, thickness: 1),
+                  Expanded(
+                    child: IndexedStack(
+                      index: safeIndex,
+                      children: pages,
+                    ),
+                  ),
+                ],
               ),
-            )
-            .toList(),
-      ),
+            ),
+          );
+        }
+
+        return Scaffold(
+          body: IndexedStack(
+            index: safeIndex,
+            children: pages,
+          ),
+          bottomNavigationBar: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  width: 1,
+                ),
+              ),
+            ),
+            child: NavigationBar(
+              key: const Key('home_navigation_bar'),
+              selectedIndex: safeIndex,
+              onDestinationSelected: (index) =>
+                  setState(() => _selectedIndex = index),
+              destinations: navItems
+                  .map(
+                    (item) => NavigationDestination(
+                      icon: _buildNavIcon(item.icon, item.badgeCount),
+                      selectedIcon: _buildNavIcon(
+                        item.selectedIcon,
+                        item.badgeCount,
+                      ),
+                      label: item.label,
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        );
+      },
     );
   }
 

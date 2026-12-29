@@ -1,6 +1,7 @@
 // P-6.2 – Kullanıcı giriş (Login) ekranı
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/validators.dart';
 import '../../providers/app_scope.dart';
 import '../../widgets/confirm_dialog.dart';
@@ -100,122 +101,142 @@ class _LoginScreenState extends State<LoginScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isBusy = _isSubmitting || _isResetting;
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >= AppTheme.desktopBreakpoint;
+
+    final formContent = Form(
+      key: _formKey,
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Icon(
+              Icons.apartment_rounded,
+              size: 56,
+              color: colorScheme.primary,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Hoş Geldiniz',
+              style: textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            TextFormField(
+              key: const Key('emailField'),
+              controller: _emailController,
+              enabled: !isBusy,
+              autofillHints: const [AutofillHints.email],
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              validator: Validators.email,
+              decoration: const InputDecoration(
+                labelText: 'E-posta',
+                prefixIcon: Icon(Icons.email_outlined),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('passwordField'),
+              controller: _passwordController,
+              enabled: !isBusy,
+              autofillHints: const [AutofillHints.password],
+              obscureText: _obscurePassword,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submit(),
+              validator: Validators.password,
+              decoration: InputDecoration(
+                labelText: 'Şifre',
+                prefixIcon: const Icon(Icons.lock_outline),
+                suffixIcon: IconButton(
+                  tooltip: _obscurePassword
+                      ? 'Şifreyi göster'
+                      : 'Şifreyi gizle',
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () {
+                    setState(
+                      () => _obscurePassword = !_obscurePassword,
+                    );
+                  },
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: isBusy ? null : _resetPassword,
+                child: Text(
+                  _isResetting ? 'Gönderiliyor...' : 'Şifremi Unuttum',
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              key: const Key('loginButton'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+              onPressed: isBusy ? null : _submit,
+              child: _isSubmitting
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Giriş Yap'),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text('Hesabınız yok mu?'),
+                TextButton(
+                  key: const Key('goToRegisterButton'),
+                  onPressed: isBusy
+                      ? null
+                      : () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const RegisterScreen(),
+                            ),
+                          );
+                        },
+                  child: const Text('Kayıt Ol'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Giriş Yap')),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Form(
-              key: _formKey,
-              child: AutofillGroup(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Icon(
-                      Icons.apartment_rounded,
-                      size: 56,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Hoş Geldiniz',
-                      style: textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 24),
-                    TextFormField(
-                      key: const Key('emailField'),
-                      controller: _emailController,
-                      enabled: !isBusy,
-                      autofillHints: const [AutofillHints.email],
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.next,
-                      validator: Validators.email,
-                      decoration: const InputDecoration(
-                        labelText: 'E-posta',
-                        prefixIcon: Icon(Icons.email_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextFormField(
-                      key: const Key('passwordField'),
-                      controller: _passwordController,
-                      enabled: !isBusy,
-                      autofillHints: const [AutofillHints.password],
-                      obscureText: _obscurePassword,
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _submit(),
-                      validator: Validators.password,
-                      decoration: InputDecoration(
-                        labelText: 'Şifre',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          tooltip: _obscurePassword
-                              ? 'Şifreyi göster'
-                              : 'Şifreyi gizle',
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                          onPressed: () {
-                            setState(
-                              () => _obscurePassword = !_obscurePassword,
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: isBusy ? null : _resetPassword,
-                        child: Text(
-                          _isResetting
-                              ? 'Gönderiliyor...'
-                              : 'Şifremi Unuttum',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton(
-                      key: const Key('loginButton'),
-                      onPressed: isBusy ? null : _submit,
-                      child: _isSubmitting
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Giriş Yap'),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text('Hesabınız yok mu?'),
-                        TextButton(
-                          key: const Key('goToRegisterButton'),
-                          onPressed: isBusy
-                              ? null
-                              : () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => const RegisterScreen(),
-                                    ),
-                                  );
-                                },
-                          child: const Text('Kayıt Ol'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+            padding: EdgeInsets.all(isDesktop ? 32 : 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: isDesktop
+                    ? AppTheme.maxFormWidth + 56
+                    : AppTheme.maxFormWidth,
               ),
+              child: isDesktop
+                  ? Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: formContent,
+                      ),
+                    )
+                  : formContent,
             ),
           ),
         ),

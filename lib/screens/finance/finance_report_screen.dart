@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../core/utils/validators.dart';
 import '../../models/expense_model.dart';
@@ -160,7 +161,81 @@ class _FinanceReportScreenState extends State<FinanceReportScreen> {
         financeRepo.payments.isEmpty;
 
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final statExtent = (146 * textScale).clamp(142.0, 220.0);
+    final statExtent = (152 * textScale).clamp(146.0, 224.0);
+
+    final comparisonCard = Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Gelir / Gider Karşılaştırması',
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (income == 0 && expense == 0)
+              Text(
+                'Karşılaştırma için henüz onaylı gelir veya gider kaydı bulunmuyor.',
+                style: textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              )
+            else ...[
+              _BarRow(
+                label: 'Gelir',
+                valueText: DateFormatter.formatCurrency(income),
+                ratio: income / maxVal,
+                color: Colors.green,
+              ),
+              const SizedBox(height: 12),
+              _BarRow(
+                label: 'Gider',
+                valueText: DateFormatter.formatCurrency(expense),
+                ratio: expense / maxVal,
+                color: Colors.red,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+
+    final categoryCard = (sortedCategories.isNotEmpty && expense > 0)
+        ? Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Gider Kategori Dağılımı',
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ...sortedCategories.map((entry) {
+                    final ratio = (entry.value / expense).clamp(0.0, 1.0);
+                    final percent = (ratio * 100).round();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _BarRow(
+                        label: entry.key,
+                        valueText:
+                            '${DateFormatter.formatCurrency(entry.value)} (%$percent)',
+                        ratio: ratio,
+                        color: _categoryColor(entry.key),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          )
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -195,223 +270,213 @@ class _FinanceReportScreenState extends State<FinanceReportScreen> {
                   message: financeRepo.error!,
                   onRetry: () => _loadData(force: true),
                 )
-              : RefreshIndicator(
-                  onRefresh: () => _loadData(force: true),
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      16,
-                      16,
-                      isAdmin ? 96 : 24,
-                    ),
-                    children: [
-                      GridView(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: 12,
-                          mainAxisSpacing: 12,
-                          mainAxisExtent: statExtent,
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isDesktop = MediaQuery.sizeOf(context).width >=
+                        AppTheme.desktopBreakpoint;
+                    final baseHPad = isDesktop ? 24.0 : 16.0;
+                    final extraHPad =
+                        (constraints.maxWidth - AppTheme.maxContentWidth) / 2;
+                    final hPad = extraHPad > baseHPad ? extraHPad : baseHPad;
+                    final topPad = isDesktop ? 20.0 : 16.0;
+                    final contentWidth = constraints.maxWidth - (hPad * 2);
+                    final useThreeColStats = contentWidth >= 680;
+
+                    return RefreshIndicator(
+                      onRefresh: () => _loadData(force: true),
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: EdgeInsets.fromLTRB(
+                          hPad,
+                          topPad,
+                          hPad,
+                          isAdmin ? 96 : 24,
                         ),
                         children: [
-                          StatCard(
-                            icon: Icons.trending_up_rounded,
-                            title: 'Toplam Gelir',
-                            value: DateFormatter.formatCurrency(income),
-                            color: Colors.green,
-                          ),
-                          StatCard(
-                            icon: Icons.trending_down_rounded,
-                            title: 'Toplam Gider',
-                            value: DateFormatter.formatCurrency(expense),
-                            color: Colors.red,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      StatCard(
-                        icon: Icons.account_balance_wallet_rounded,
-                        title: 'Net Bakiye',
-                        value: DateFormatter.formatCurrency(balance),
-                        color: balance >= 0 ? Colors.indigo : Colors.red,
-                      ),
-                      const SizedBox(height: 20),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Gelir / Gider Karşılaştırması',
-                                style: textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                ),
+                          if (useThreeColStats)
+                            GridView(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 3,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                                mainAxisExtent: statExtent,
                               ),
-                              const SizedBox(height: 16),
-                              if (income == 0 && expense == 0)
-                                Text(
-                                  'Karşılaştırma için henüz onaylı gelir veya gider kaydı bulunmuyor.',
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                )
-                              else ...[
-                                _BarRow(
-                                  label: 'Gelir',
-                                  valueText:
-                                      DateFormatter.formatCurrency(income),
-                                  ratio: income / maxVal,
+                              children: [
+                                StatCard(
+                                  icon: Icons.trending_up_rounded,
+                                  title: 'Toplam Gelir',
+                                  value: DateFormatter.formatCurrency(income),
                                   color: Colors.green,
                                 ),
-                                const SizedBox(height: 12),
-                                _BarRow(
-                                  label: 'Gider',
-                                  valueText:
-                                      DateFormatter.formatCurrency(expense),
-                                  ratio: expense / maxVal,
+                                StatCard(
+                                  icon: Icons.trending_down_rounded,
+                                  title: 'Toplam Gider',
+                                  value: DateFormatter.formatCurrency(expense),
+                                  color: Colors.red,
+                                ),
+                                StatCard(
+                                  icon: Icons.account_balance_wallet_rounded,
+                                  title: 'Net Bakiye',
+                                  value: DateFormatter.formatCurrency(balance),
+                                  color: balance >= 0
+                                      ? Colors.indigo
+                                      : Colors.red,
+                                ),
+                              ],
+                            )
+                          else ...[
+                            GridView(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                                mainAxisExtent: statExtent,
+                              ),
+                              children: [
+                                StatCard(
+                                  icon: Icons.trending_up_rounded,
+                                  title: 'Toplam Gelir',
+                                  value: DateFormatter.formatCurrency(income),
+                                  color: Colors.green,
+                                ),
+                                StatCard(
+                                  icon: Icons.trending_down_rounded,
+                                  title: 'Toplam Gider',
+                                  value: DateFormatter.formatCurrency(expense),
                                   color: Colors.red,
                                 ),
                               ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (sortedCategories.isNotEmpty && expense > 0) ...[
-                        const SizedBox(height: 16),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
+                            ),
+                            const SizedBox(height: 12),
+                            StatCard(
+                              icon: Icons.account_balance_wallet_rounded,
+                              title: 'Net Bakiye',
+                              value: DateFormatter.formatCurrency(balance),
+                              color: balance >= 0 ? Colors.indigo : Colors.red,
+                            ),
+                          ],
+                          const SizedBox(height: 20),
+                          if (categoryCard != null && contentWidth >= 820)
+                            Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  'Gider Kategori Dağılımı',
+                                Expanded(child: comparisonCard),
+                                const SizedBox(width: 16),
+                                Expanded(child: categoryCard),
+                              ],
+                            )
+                          else ...[
+                            comparisonCard,
+                            if (categoryCard != null) ...[
+                              const SizedBox(height: 16),
+                              categoryCard,
+                            ],
+                          ],
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Son Giderler',
                                   style: textTheme.titleMedium?.copyWith(
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                const SizedBox(height: 14),
-                                ...sortedCategories.map((entry) {
-                                  final ratio =
-                                      (entry.value / expense).clamp(0.0, 1.0);
-                                  final percent = (ratio * 100).round();
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: _BarRow(
-                                      label: entry.key,
-                                      valueText:
-                                          '${DateFormatter.formatCurrency(entry.value)} (%$percent)',
-                                      ratio: ratio,
-                                      color: _categoryColor(entry.key),
-                                    ),
-                                  );
-                                }),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Son Giderler',
-                              style: textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
                               ),
-                            ),
+                              if (filteredExpenses.isNotEmpty)
+                                Text(
+                                  DateFormatter.formatCurrency(filteredTotal),
+                                  style: textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
                           ),
-                          if (filteredExpenses.isNotEmpty)
-                            Text(
-                              DateFormatter.formatCurrency(filteredTotal),
-                              style: textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (sortedCategories.length > 1) ...[
-                        const SizedBox(height: 8),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: filterCategories.map((cat) {
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
+                          if (sortedCategories.length > 1) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: filterCategories.map((cat) {
+                                return ChoiceChip(
                                   label: Text(cat),
                                   selected: activeCategory == cat,
                                   onSelected: (_) =>
                                       setState(() => _selectedCategory = cat),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          if (filteredExpenses.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 16),
+                              child: EmptyState(
+                                icon: Icons.receipt_long_outlined,
+                                message: 'Henüz gider kaydı bulunmuyor.',
+                              ),
+                            )
+                          else
+                            ...filteredExpenses.map((e) {
+                              final cat = e.category.trim().isEmpty
+                                  ? 'Diğer'
+                                  : e.category.trim();
+                              final catColor = _categoryColor(cat);
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                child: ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor:
+                                        catColor.withValues(alpha: 0.14),
+                                    foregroundColor: catColor,
+                                    child: const Icon(Icons.money_off_outlined),
+                                  ),
+                                  title: Text(
+                                    e.title,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        StatusChip(label: cat, color: catColor),
+                                        Text(
+                                          DateFormatter.formatDate(
+                                            e.expenseDate,
+                                          ),
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  trailing: Text(
+                                    DateFormatter.formatCurrency(e.amount),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                 ),
                               );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 8),
-                      if (filteredExpenses.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 16),
-                          child: EmptyState(
-                            icon: Icons.receipt_long_outlined,
-                            message: 'Henüz gider kaydı bulunmuyor.',
-                          ),
-                        )
-                      else
-                        ...filteredExpenses.map((e) {
-                          final cat = e.category.trim().isEmpty
-                              ? 'Diğer'
-                              : e.category.trim();
-                          final catColor = _categoryColor(cat);
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor:
-                                    catColor.withValues(alpha: 0.14),
-                                foregroundColor: catColor,
-                                child: const Icon(Icons.money_off_outlined),
-                              ),
-                              title: Text(
-                                e.title,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              subtitle: Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Wrap(
-                                  spacing: 8,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    StatusChip(label: cat, color: catColor),
-                                    Text(
-                                      DateFormatter.formatDate(e.expenseDate),
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              trailing: Text(
-                                DateFormatter.formatCurrency(e.amount),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          );
-                        }),
-                    ],
-                  ),
+                            }),
+                        ],
+                      ),
+                    );
+                  },
                 ),
     );
   }
@@ -518,77 +583,80 @@ class _AddExpenseDialogState extends State<_AddExpenseDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Yeni Gider Ekle'),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextFormField(
-                key: const Key('expense_title_field'),
-                controller: _titleController,
-                enabled: !_isSaving,
-                validator: (v) => Validators.requiredText(v, 'Başlık'),
-                decoration: const InputDecoration(
-                  labelText: 'Gider Başlığı',
-                  hintText: 'Örn: Ortak alan elektrik faturası',
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppTheme.maxFormWidth),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  key: const Key('expense_title_field'),
+                  controller: _titleController,
+                  enabled: !_isSaving,
+                  validator: (v) => Validators.requiredText(v, 'Başlık'),
+                  decoration: const InputDecoration(
+                    labelText: 'Gider Başlığı',
+                    hintText: 'Örn: Ortak alan elektrik faturası',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const Key('expense_category_dropdown'),
-                isExpanded: true,
-                initialValue: _selectedCategory,
-                decoration: const InputDecoration(labelText: 'Kategori'),
-                items: _categories
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c,
-                        child: Text(c, overflow: TextOverflow.ellipsis),
-                      ),
-                    )
-                    .toList(),
-                onChanged: _isSaving
-                    ? null
-                    : (v) {
-                        if (v != null) setState(() => _selectedCategory = v);
-                      },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('expense_amount_field'),
-                controller: _amountController,
-                enabled: !_isSaving,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: const Key('expense_category_dropdown'),
+                  isExpanded: true,
+                  initialValue: _selectedCategory,
+                  decoration: const InputDecoration(labelText: 'Kategori'),
+                  items: _categories
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(c, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _isSaving
+                      ? null
+                      : (v) {
+                          if (v != null) setState(() => _selectedCategory = v);
+                        },
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  key: const Key('expense_amount_field'),
+                  controller: _amountController,
+                  enabled: !_isSaving,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                  ],
+                  validator: Validators.amount,
+                  decoration: const InputDecoration(
+                    labelText: 'Tutar (₺)',
+                    hintText: 'Örn: 2450,00',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Gider Tarihi'),
+                  subtitle: Text(DateFormatter.formatDate(_expenseDate)),
+                  trailing: const Icon(Icons.calendar_today_outlined),
+                  onTap: _isSaving ? null : _pickDate,
+                ),
+                if (_serverError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _serverError!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                  ),
                 ],
-                validator: Validators.amount,
-                decoration: const InputDecoration(
-                  labelText: 'Tutar (₺)',
-                  hintText: 'Örn: 2450,00',
-                ),
-              ),
-              const SizedBox(height: 12),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Gider Tarihi'),
-                subtitle: Text(DateFormatter.formatDate(_expenseDate)),
-                trailing: const Icon(Icons.calendar_today_outlined),
-                onTap: _isSaving ? null : _pickDate,
-              ),
-              if (_serverError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _serverError!,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                ),
               ],
-            ],
+            ),
           ),
         ),
       ),

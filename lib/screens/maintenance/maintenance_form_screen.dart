@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/validators.dart';
 import '../../models/apartment_model.dart';
 import '../../models/maintenance_request_model.dart';
@@ -416,6 +417,8 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
     final canAddMore = _selectedImages.length < _maxImages;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >= AppTheme.desktopBreakpoint;
 
     final effectiveApartmentValue =
         apartments.any((a) => a.id == _selectedApartmentId)
@@ -424,196 +427,244 @@ class _MaintenanceFormScreenState extends State<MaintenanceFormScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Yeni Arıza Talebi')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (isAdmin) ...[
-                KeyedSubtree(
-                  key: ValueKey(
-                    'apt_select_${apartments.length}_${blockNames.length}',
-                  ),
-                  child: DropdownButtonFormField<String>(
-                    key: const Key('maintenance_apartment_dropdown'),
-                    initialValue: effectiveApartmentValue,
-                    decoration: const InputDecoration(
-                      labelText: 'İlgili Daire / Alan',
-                      prefixIcon: Icon(Icons.door_front_door_outlined),
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: _commonAreaValue,
-                        child: Text('Ortak Alan / Genel'),
-                      ),
-                      ...apartments.map((apt) {
-                        final bName = blockNames[apt.blockId] ?? '';
-                        final label = bName.isNotEmpty
-                            ? '$bName • Daire No: ${apt.doorNumber} (Kat ${apt.floor})'
-                            : 'Daire No: ${apt.doorNumber} (Kat ${apt.floor})';
-                        return DropdownMenuItem(
-                          value: apt.id,
-                          child: Text(label),
-                        );
-                      }),
-                    ],
-                    onChanged: _isSubmitting
-                        ? null
-                        : (val) {
-                            if (val != null) {
-                              setState(() => _selectedApartmentId = val);
-                            }
-                          },
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-              TextFormField(
-                key: const Key('maintenance_title_field'),
-                controller: _titleController,
-                enabled: !_isSubmitting,
-                validator: (v) => Validators.requiredText(v, 'Başlık'),
-                decoration: const InputDecoration(
-                  labelText: 'Arıza Başlığı',
-                  hintText: 'Örn: Koridor aydınlatması yanmıyor',
-                ),
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                key: const Key('maintenance_category_dropdown'),
-                initialValue: _category,
-                decoration: const InputDecoration(labelText: 'Kategori'),
-                items: _categories
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: _isSubmitting
-                    ? null
-                    : (val) {
-                        if (val != null) setState(() => _category = val);
-                      },
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                key: const Key('maintenance_priority_dropdown'),
-                initialValue: _priority,
-                decoration: const InputDecoration(labelText: 'Öncelik'),
-                items: const [
-                  DropdownMenuItem(value: 'low', child: Text('Düşük')),
-                  DropdownMenuItem(value: 'medium', child: Text('Orta')),
-                  DropdownMenuItem(value: 'high', child: Text('Yüksek')),
-                ],
-                onChanged: _isSubmitting
-                    ? null
-                    : (val) {
-                        if (val != null) setState(() => _priority = val);
-                      },
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                key: const Key('maintenance_desc_field'),
-                controller: _descController,
-                enabled: !_isSubmitting,
-                maxLines: 4,
-                validator: (v) => Validators.requiredText(v, 'Açıklama'),
-                decoration: const InputDecoration(
-                  labelText: 'Arıza Açıklaması',
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Fotoğraflar (${_selectedImages.length}/$_maxImages) – İsteğe bağlı',
-                style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'JPG, PNG, WEBP veya HEIC • Fotoğraf başına en fazla 10 MB',
-                style: textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (_supportsCamera)
-                    OutlinedButton.icon(
-                      key: const Key('pick_maintenance_camera_button'),
-                      onPressed: isBusy || !canAddMore ? null : _pickFromCamera,
-                      icon: const Icon(Icons.photo_camera_outlined, size: 18),
-                      label: const Text('Kamera'),
-                    ),
-                  OutlinedButton.icon(
-                    key: const Key('pick_maintenance_gallery_button'),
-                    onPressed: isBusy || !canAddMore ? null : _pickFromGallery,
-                    icon: const Icon(Icons.photo_library_outlined, size: 18),
-                    label: const Text('Galeri'),
-                  ),
-                ],
-              ),
-              if (_isPickingImage) ...[
-                const SizedBox(height: 10),
-                const LinearProgressIndicator(),
-              ],
-              if (_selectedImages.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 140,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _selectedImages.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 10),
-                    itemBuilder: (context, idx) {
-                      final img = _selectedImages[idx];
-                      return SizedBox(
-                        width: 160,
-                        child: AttachmentPreviewCard(
-                          bytes: img.bytes,
-                          fileName: img.fileName,
-                          fileSizeBytes: img.bytes.length,
-                          forcePdf: false,
-                          height: 140,
-                          title: 'Fotoğraf ${idx + 1}',
-                          onRemove: _isSubmitting
-                              ? null
-                              : () => setState(
-                                    () => _selectedImages.removeAt(idx),
-                                  ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.all(isDesktop ? 32 : 24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (isAdmin) ...[
+                      KeyedSubtree(
+                        key: ValueKey(
+                          'apt_select_${apartments.length}_${blockNames.length}',
                         ),
-                      );
-                    },
-                  ),
-                ),
-              ],
-              const SizedBox(height: 24),
-              FilledButton(
-                key: const Key('maintenance_submit_button'),
-                onPressed: isBusy ? null : _submit,
-                child: _isSubmitting
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(
-                            height: 18,
-                            width: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                        child: DropdownButtonFormField<String>(
+                          key: const Key('maintenance_apartment_dropdown'),
+                          isExpanded: true,
+                          initialValue: effectiveApartmentValue,
+                          decoration: const InputDecoration(
+                            labelText: 'İlgili Daire / Alan',
+                            prefixIcon: Icon(Icons.door_front_door_outlined),
                           ),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              _submitProgressText ?? 'Gönderiliyor...',
-                              overflow: TextOverflow.ellipsis,
+                          items: [
+                            const DropdownMenuItem(
+                              value: _commonAreaValue,
+                              child: Text(
+                                'Ortak Alan / Genel',
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
+                            ...apartments.map((apt) {
+                              final bName = blockNames[apt.blockId] ?? '';
+                              final label = bName.isNotEmpty
+                                  ? '$bName • Daire No: ${apt.doorNumber} (Kat ${apt.floor})'
+                                  : 'Daire No: ${apt.doorNumber} (Kat ${apt.floor})';
+                              return DropdownMenuItem(
+                                value: apt.id,
+                                child: Text(
+                                  label,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              );
+                            }),
+                          ],
+                          onChanged: _isSubmitting
+                              ? null
+                              : (val) {
+                                  if (val != null) {
+                                    setState(() => _selectedApartmentId = val);
+                                  }
+                                },
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    TextFormField(
+                      key: const Key('maintenance_title_field'),
+                      controller: _titleController,
+                      enabled: !_isSubmitting,
+                      validator: (v) => Validators.requiredText(v, 'Başlık'),
+                      decoration: const InputDecoration(
+                        labelText: 'Arıza Başlığı',
+                        hintText: 'Örn: Koridor aydınlatması yanmıyor',
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      key: const Key('maintenance_category_dropdown'),
+                      isExpanded: true,
+                      initialValue: _category,
+                      decoration: const InputDecoration(labelText: 'Kategori'),
+                      items: _categories
+                          .map(
+                            (c) => DropdownMenuItem(
+                              value: c,
+                              child: Text(c, overflow: TextOverflow.ellipsis),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: _isSubmitting
+                          ? null
+                          : (val) {
+                              if (val != null) setState(() => _category = val);
+                            },
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      key: const Key('maintenance_priority_dropdown'),
+                      isExpanded: true,
+                      initialValue: _priority,
+                      decoration: const InputDecoration(labelText: 'Öncelik'),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'low',
+                          child: Text('Düşük', overflow: TextOverflow.ellipsis),
+                        ),
+                        DropdownMenuItem(
+                          value: 'medium',
+                          child: Text('Orta', overflow: TextOverflow.ellipsis),
+                        ),
+                        DropdownMenuItem(
+                          value: 'high',
+                          child: Text(
+                            'Yüksek',
+                            overflow: TextOverflow.ellipsis,
                           ),
-                        ],
-                      )
-                    : const Text('Talebi Gönder'),
+                        ),
+                      ],
+                      onChanged: _isSubmitting
+                          ? null
+                          : (val) {
+                              if (val != null) setState(() => _priority = val);
+                            },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      key: const Key('maintenance_desc_field'),
+                      controller: _descController,
+                      enabled: !_isSubmitting,
+                      maxLines: 4,
+                      validator: (v) => Validators.requiredText(v, 'Açıklama'),
+                      decoration: const InputDecoration(
+                        labelText: 'Arıza Açıklaması',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      'Fotoğraflar (${_selectedImages.length}/$_maxImages) – İsteğe bağlı',
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'JPG, PNG, WEBP veya HEIC • Fotoğraf başına en fazla 10 MB',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (_supportsCamera)
+                          OutlinedButton.icon(
+                            key: const Key('pick_maintenance_camera_button'),
+                            onPressed:
+                                isBusy || !canAddMore ? null : _pickFromCamera,
+                            icon: const Icon(
+                              Icons.photo_camera_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Kamera'),
+                          ),
+                        OutlinedButton.icon(
+                          key: const Key('pick_maintenance_gallery_button'),
+                          onPressed:
+                              isBusy || !canAddMore ? null : _pickFromGallery,
+                          icon: const Icon(
+                            Icons.photo_library_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Galeri'),
+                        ),
+                      ],
+                    ),
+                    if (_isPickingImage) ...[
+                      const SizedBox(height: 10),
+                      const LinearProgressIndicator(),
+                    ],
+                    if (_selectedImages.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 140,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _selectedImages.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 10),
+                          itemBuilder: (context, idx) {
+                            final img = _selectedImages[idx];
+                            return SizedBox(
+                              width: 160,
+                              child: AttachmentPreviewCard(
+                                bytes: img.bytes,
+                                fileName: img.fileName,
+                                fileSizeBytes: img.bytes.length,
+                                forcePdf: false,
+                                height: 140,
+                                title: 'Fotoğraf ${idx + 1}',
+                                onRemove: _isSubmitting
+                                    ? null
+                                    : () => setState(
+                                          () => _selectedImages.removeAt(idx),
+                                        ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      key: const Key('maintenance_submit_button'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(double.infinity, 48),
+                      ),
+                      onPressed: isBusy ? null : _submit,
+                      child: _isSubmitting
+                          ? Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(
+                                  height: 18,
+                                  width: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Text(
+                                    _submitProgressText ?? 'Gönderiliyor...',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : const Text('Talebi Gönder'),
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),

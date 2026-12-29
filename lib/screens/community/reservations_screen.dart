@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../models/apartment_model.dart';
 import '../../models/facility_model.dart';
@@ -29,6 +30,7 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
   final _guestCountController = TextEditingController(text: '1');
   final Set<String> _processingReservationIds = {};
   bool _isSubmitting = false;
+  bool _isRefreshing = false;
 
   @override
   void initState() {
@@ -236,7 +238,9 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
       lastDate: lastDate,
     );
     if (picked != null && mounted) {
-      setState(() => _selectedDate = DateTime(picked.year, picked.month, picked.day));
+      setState(
+        () => _selectedDate = DateTime(picked.year, picked.month, picked.day),
+      );
     }
   }
 
@@ -262,21 +266,39 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
     }
   }
 
-Future<void> _reload() async {
+  Future<void> _reload() async {
+    if (_isRefreshing) return;
     final appState = AppScope.read(context);
     final authRepo = appState.authRepository;
     final user = authRepo.currentUser;
-    if (user == null || user.siteId.isEmpty) return;
-    await Future.wait([
-      appState.communityRepository.loadAll(user.siteId),
-      if (authRepo.isResident)
-        appState.adminRepository.loadApartmentById(user.apartmentId ?? '')
-      else
-        appState.adminRepository.loadApartments(user.siteId),
-      if (authRepo.isAdmin)
-        appState.adminRepository.loadUsers(user.siteId),
-    ]);
+    if (user == null || user.siteId.trim().isEmpty) return;
+
+    final hasApartment =
+        user.apartmentId != null && user.apartmentId!.trim().isNotEmpty;
+
+    setState(() => _isRefreshing = true);
+    try {
+      await Future.wait([
+        appState.communityRepository.loadAll(user.siteId),
+        if (authRepo.isResident && hasApartment)
+          appState.adminRepository.loadApartmentById(user.apartmentId!.trim())
+        else if (!authRepo.isResident)
+          appState.adminRepository.loadApartments(user.siteId),
+        if (authRepo.isAdmin) appState.adminRepository.loadUsers(user.siteId),
+      ]);
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+          context,
+          'Rezervasyonlar yenilenemedi: ${_formatError(e)}',
+          isError: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isRefreshing = false);
+    }
   }
+
   Future<void> _createReservation(
     List<FacilityModel> activeFacilities, {
     TabController? tabController,
@@ -572,6 +594,20 @@ Future<void> _reload() async {
     }
   }
 
+  Widget _buildRefreshButton() {
+    return IconButton(
+      tooltip: 'Yenile',
+      icon: _isRefreshing
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.refresh),
+      onPressed: _isRefreshing ? null : _reload,
+    );
+  }
+
   Widget _buildRefreshableEmpty({
     required IconData icon,
     required String message,
@@ -633,13 +669,7 @@ Future<void> _reload() async {
           builder: (tabContext) => Scaffold(
             appBar: AppBar(
               title: const Text('Ortak Alan Rezervasyon'),
-              actions: [
-                IconButton(
-                  tooltip: 'Yenile',
-                  icon: const Icon(Icons.refresh),
-                  onPressed: _reload,
-                ),
-              ],
+              actions: [_buildRefreshButton()],
               bottom: TabBar(
                 tabs: [
                   Tab(text: 'Onay Bekleyen (${pendingList.length})'),
@@ -692,13 +722,7 @@ Future<void> _reload() async {
         builder: (tabContext) => Scaffold(
           appBar: AppBar(
             title: const Text('Ortak Alan Rezervasyon'),
-            actions: [
-              IconButton(
-                tooltip: 'Yenile',
-                icon: const Icon(Icons.refresh),
-                onPressed: _reload,
-              ),
-            ],
+            actions: [_buildRefreshButton()],
             bottom: TabBar(
               tabs: [
                 const Tab(text: 'Yeni Rezervasyon'),
@@ -800,259 +824,299 @@ Future<void> _reload() async {
         !exceedsMaxCapacity &&
         !capacityExceeded;
 
-    return RefreshIndicator(
-      onRefresh: _reload,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
+    final formCard = Card(
+      child: Padding(
         padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    isAdmin ? 'Yeni Rezervasyon Oluştur' : 'Rezervasyon Talebi',
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (selectedFacility == null)
-                    Text(
-                      'Şu anda aktif ortak alan bulunmuyor.',
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.error,
-                      ),
-                    )
-                  else ...[
-                    KeyedSubtree(
-                      key: ValueKey(
-                        'facility_dropdown_${selectedFacility.id}_${activeFacilities.length}',
-                      ),
-                      child: DropdownButtonFormField<String>(
-                        key: const Key('reservation_facility_dropdown'),
-                        isExpanded: true,
-                        initialValue: selectedFacility.id,
-                        decoration: const InputDecoration(
-                          labelText: 'Ortak Alan Seçiniz',
-                        ),
-                        items: activeFacilities
-                            .map(
-                              (f) => DropdownMenuItem(
-                                value: f.id,
-                                child: Text(
-                                  '${f.name} (${f.openTime}-${f.closeTime} • Maks: ${f.maxCapacity} kişi)',
-                                  overflow: TextOverflow.ellipsis,
-                                  maxLines: 1,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: _isSubmitting
-                            ? null
-                            : (val) =>
-                                _onFacilityChanged(val, activeFacilities),
-                      ),
-                    ),
-                    if (selectedFacility.description.trim().isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        selectedFacility.description.trim(),
-                        style: textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.calendar_today_outlined),
-                      title: const Text('Tarih'),
-                      subtitle: Text(DateFormatter.formatDate(_selectedDate)),
-                      trailing: const Icon(Icons.edit_outlined, size: 18),
-                      onTap: _isSubmitting ? null : _pickDate,
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.schedule_outlined),
-                            title: const Text('Başlangıç'),
-                            subtitle: Text(_formatTimeOfDay(_startTime)),
-                            onTap: _isSubmitting ? null : _pickStartTime,
-                          ),
-                        ),
-                        Expanded(
-                          child: ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Icon(Icons.schedule_outlined),
-                            title: const Text('Bitiş'),
-                            subtitle: Text(_formatTimeOfDay(_endTime)),
-                            onTap: _isSubmitting ? null : _pickEndTime,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        IconButton.outlined(
-                          tooltip: 'Azalt',
-                          onPressed: _isSubmitting
-                              ? null
-                              : () => _stepGuestCount(
-                                    -1,
-                                    selectedFacility.maxCapacity,
-                                  ),
-                          icon: const Icon(Icons.remove),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            key: const Key('reservation_guest_count_field'),
-                            controller: _guestCountController,
-                            enabled: !_isSubmitting,
-                            keyboardType: TextInputType.number,
-                            textAlign: TextAlign.center,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            decoration: const InputDecoration(
-                              labelText: 'Kişi Sayısı',
-                              prefixIcon: Icon(Icons.groups_outlined),
-                            ),
-                            onChanged: (_) => setState(() {}),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.outlined(
-                          tooltip: 'Artır',
-                          onPressed: _isSubmitting
-                              ? null
-                              : () => _stepGuestCount(
-                                    1,
-                                    selectedFacility.maxCapacity,
-                                  ),
-                          icon: const Icon(Icons.add),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (!validRange)
-                      _buildWarningText(
-                        tabContext,
-                        'Bitiş saati başlangıç saatinden sonra olmalıdır.',
-                      )
-                    else if (isPastStart)
-                      _buildWarningText(
-                        tabContext,
-                        'Geçmiş tarih veya saat için rezervasyon oluşturulamaz.',
-                      )
-                    else if (!withinHours)
-                      _buildWarningText(
-                        tabContext,
-                        'Seçilen saatler tesisin çalışma saatleri (${selectedFacility.openTime}-${selectedFacility.closeTime}) dışında.',
-                      )
-                    else if (requested < 1)
-                      _buildWarningText(
-                        tabContext,
-                        'Kişi sayısı en az 1 olmalıdır.',
-                      )
-                    else if (exceedsMaxCapacity)
-                      _buildWarningText(
-                        tabContext,
-                        'Kişi sayısı tesisin maksimum kapasitesini (${selectedFacility.maxCapacity} kişi) aşamaz.',
-                      ),
-                    if (validRange) ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: (capacityExceeded || remaining <= 0)
-                              ? colorScheme.errorContainer
-                              : colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Seçili Saat Doluluğu',
-                              style: textTheme.labelMedium?.copyWith(
-                                fontWeight: FontWeight.bold,
-                                color: (capacityExceeded || remaining <= 0)
-                                    ? colorScheme.onErrorContainer
-                                    : colorScheme.onPrimaryContainer,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Onaylı: $confirmedGuests / ${selectedFacility.maxCapacity} kişi • Kalan: ${remaining < 0 ? 0 : remaining} kişi'
-                              '${pendingGuests > 0 ? ' • Onay bekleyen: $pendingGuests kişi' : ''}',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: (capacityExceeded || remaining <= 0)
-                                    ? colorScheme.onErrorContainer
-                                    : colorScheme.onPrimaryContainer,
-                              ),
-                            ),
-                            if (capacityExceeded) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                remaining <= 0
-                                    ? 'Bu saat aralığında boş kontenjan kalmamış.'
-                                    : 'Talep edilen kişi sayısı kalan kontenjanı ($remaining kişi) aşıyor.',
-                                style: textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: colorScheme.onErrorContainer,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      key: const Key('create_reservation_button'),
-                      onPressed: canSubmit
-                          ? () {
-                              final controller =
-                                  DefaultTabController.maybeOf(tabContext);
-                              _createReservation(
-                                activeFacilities,
-                                tabController: controller,
-                                targetTabIndex: targetTabAfterSubmit,
-                              );
-                            }
-                          : null,
-                      child: _isSubmitting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Text(
-                              isAdmin ? 'Rezerve Et ve Onayla' : 'Talep Gönder',
-                            ),
-                    ),
-                  ],
-                ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              isAdmin ? 'Yeni Rezervasyon Oluştur' : 'Rezervasyon Talebi',
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
               ),
             ),
-          ),
-          if (selectedFacility != null) ...[
-            const SizedBox(height: 16),
-            _buildDayScheduleCard(
-              tabContext,
-              selectedFacility,
-              dayReservations,
-            ),
+            const SizedBox(height: 12),
+            if (selectedFacility == null)
+              Text(
+                'Şu anda aktif ortak alan bulunmuyor.',
+                style: textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.error,
+                ),
+              )
+            else ...[
+              KeyedSubtree(
+                key: ValueKey(
+                  'facility_dropdown_${selectedFacility.id}_${activeFacilities.length}',
+                ),
+                child: DropdownButtonFormField<String>(
+                  key: const Key('reservation_facility_dropdown'),
+                  isExpanded: true,
+                  initialValue: selectedFacility.id,
+                  decoration: const InputDecoration(
+                    labelText: 'Ortak Alan Seçiniz',
+                  ),
+                  items: activeFacilities
+                      .map(
+                        (f) => DropdownMenuItem(
+                          value: f.id,
+                          child: Text(
+                            '${f.name} (${f.openTime}-${f.closeTime} • Maks: ${f.maxCapacity} kişi)',
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _isSubmitting
+                      ? null
+                      : (val) => _onFacilityChanged(val, activeFacilities),
+                ),
+              ),
+              if (selectedFacility.description.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  selectedFacility.description.trim(),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.calendar_today_outlined),
+                title: const Text('Tarih'),
+                subtitle: Text(DateFormatter.formatDate(_selectedDate)),
+                trailing: const Icon(Icons.edit_outlined, size: 18),
+                onTap: _isSubmitting ? null : _pickDate,
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.schedule_outlined),
+                      title: const Text(
+                        'Başlangıç',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(_formatTimeOfDay(_startTime)),
+                      onTap: _isSubmitting ? null : _pickStartTime,
+                    ),
+                  ),
+                  Expanded(
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.schedule_outlined),
+                      title: const Text(
+                        'Bitiş',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(_formatTimeOfDay(_endTime)),
+                      onTap: _isSubmitting ? null : _pickEndTime,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  IconButton.outlined(
+                    tooltip: 'Azalt',
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => _stepGuestCount(
+                              -1,
+                              selectedFacility.maxCapacity,
+                            ),
+                    icon: const Icon(Icons.remove),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('reservation_guest_count_field'),
+                      controller: _guestCountController,
+                      enabled: !_isSubmitting,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'Kişi Sayısı',
+                        prefixIcon: Icon(Icons.groups_outlined),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    tooltip: 'Artır',
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => _stepGuestCount(
+                              1,
+                              selectedFacility.maxCapacity,
+                            ),
+                    icon: const Icon(Icons.add),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (!validRange)
+                _buildWarningText(
+                  tabContext,
+                  'Bitiş saati başlangıç saatinden sonra olmalıdır.',
+                )
+              else if (isPastStart)
+                _buildWarningText(
+                  tabContext,
+                  'Geçmiş tarih veya saat için rezervasyon oluşturulamaz.',
+                )
+              else if (!withinHours)
+                _buildWarningText(
+                  tabContext,
+                  'Seçilen saatler tesisin çalışma saatleri (${selectedFacility.openTime}-${selectedFacility.closeTime}) dışında.',
+                )
+              else if (requested < 1)
+                _buildWarningText(
+                  tabContext,
+                  'Kişi sayısı en az 1 olmalıdır.',
+                )
+              else if (exceedsMaxCapacity)
+                _buildWarningText(
+                  tabContext,
+                  'Kişi sayısı tesisin maksimum kapasitesini (${selectedFacility.maxCapacity} kişi) aşamaz.',
+                ),
+              if (validRange) ...[
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: (capacityExceeded || remaining <= 0)
+                        ? colorScheme.errorContainer
+                        : colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Seçili Saat Doluluğu',
+                        style: textTheme.labelMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                          color: (capacityExceeded || remaining <= 0)
+                              ? colorScheme.onErrorContainer
+                              : colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Onaylı: $confirmedGuests / ${selectedFacility.maxCapacity} kişi • Kalan: ${remaining < 0 ? 0 : remaining} kişi'
+                        '${pendingGuests > 0 ? ' • Onay bekleyen: $pendingGuests kişi' : ''}',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: (capacityExceeded || remaining <= 0)
+                              ? colorScheme.onErrorContainer
+                              : colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                      if (capacityExceeded) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          remaining <= 0
+                              ? 'Bu saat aralığında boş kontenjan kalmamış.'
+                              : 'Talep edilen kişi sayısı kalan kontenjanı ($remaining kişi) aşıyor.',
+                          style: textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onErrorContainer,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('create_reservation_button'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 48),
+                ),
+                onPressed: canSubmit
+                    ? () {
+                        final controller =
+                            DefaultTabController.maybeOf(tabContext);
+                        _createReservation(
+                          activeFacilities,
+                          tabController: controller,
+                          targetTabIndex: targetTabAfterSubmit,
+                        );
+                      }
+                    : null,
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(
+                        isAdmin ? 'Rezerve Et ve Onayla' : 'Talep Gönder',
+                      ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
+    );
+
+    final scheduleCard = selectedFacility != null
+        ? _buildDayScheduleCard(tabContext, selectedFacility, dayReservations)
+        : null;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop =
+            MediaQuery.sizeOf(tabContext).width >= AppTheme.desktopBreakpoint;
+        final baseHPad = isDesktop ? 24.0 : 16.0;
+        final extraHPad = (constraints.maxWidth - AppTheme.maxContentWidth) / 2;
+        final hPad = extraHPad > baseHPad ? extraHPad : baseHPad;
+        final vPad = isDesktop ? 20.0 : 16.0;
+        final contentWidth = constraints.maxWidth - (hPad * 2);
+        return RefreshIndicator(
+          onRefresh: _reload,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+            children: [
+              if (scheduleCard == null)
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: formCard,
+                  ),
+                )
+              else if (contentWidth >= 820)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 6, child: formCard),
+                    const SizedBox(width: 16),
+                    Expanded(flex: 5, child: scheduleCard),
+                  ],
+                )
+              else ...[
+                formCard,
+                const SizedBox(height: 16),
+                scheduleCard,
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1185,200 +1249,222 @@ Future<void> _reload() async {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return RefreshIndicator(
-      onRefresh: _reload,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        itemCount: list.length,
-        itemBuilder: (context, index) {
-          final res = list[index];
-          final facility = _findAnyFacility(allFacilities, res.facilityId);
-          final facilityName = facility?.name ?? 'Ortak Alan';
-          final apartment = _findApartment(apartments, res.apartmentId);
-          final requester = _findUser(users, res.userId);
-          final isProcessing = _processingReservationIds.contains(res.id);
-          final canCancel =
-              (res.status == 'pending' || res.status == 'confirmed') &&
-                  (isAdmin || res.userId == currentUserId);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop =
+            MediaQuery.sizeOf(context).width >= AppTheme.desktopBreakpoint;
+        final baseHPad = isDesktop ? 24.0 : 16.0;
+        final extraHPad = (constraints.maxWidth - AppTheme.maxContentWidth) / 2;
+        final hPad = extraHPad > baseHPad ? extraHPad : baseHPad;
+        final vPad = isDesktop ? 20.0 : 16.0;
 
-          int confirmedOthers = 0;
-          int remainingForApproval = facility?.maxCapacity ?? 0;
-          bool cannotApproveCapacity = false;
-          if (isAdmin && res.status == 'pending' && facility != null) {
-            confirmedOthers =
-                appState.communityRepository.getConfirmedGuestCount(
-              facilityId: res.facilityId,
-              startTime: res.startTime,
-              endTime: res.endTime,
-              excludeReservationId: res.id,
-            );
-            remainingForApproval = facility.maxCapacity - confirmedOthers;
-            cannotApproveCapacity = res.guestCount > remainingForApproval;
-          }
+        return RefreshIndicator(
+          onRefresh: _reload,
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+            itemCount: list.length,
+            itemBuilder: (context, index) {
+              final res = list[index];
+              final facility = _findAnyFacility(allFacilities, res.facilityId);
+              final facilityName = facility?.name ?? 'Ortak Alan';
+              final apartment = _findApartment(apartments, res.apartmentId);
+              final requester = _findUser(users, res.userId);
+              final isProcessing = _processingReservationIds.contains(res.id);
+              final canCancel =
+                  (res.status == 'pending' || res.status == 'confirmed') &&
+                      (isAdmin || res.userId == currentUserId);
 
-          return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              int confirmedOthers = 0;
+              int remainingForApproval = facility?.maxCapacity ?? 0;
+              bool cannotApproveCapacity = false;
+              if (isAdmin && res.status == 'pending' && facility != null) {
+                confirmedOthers =
+                    appState.communityRepository.getConfirmedGuestCount(
+                  facilityId: res.facilityId,
+                  startTime: res.startTime,
+                  endTime: res.endTime,
+                  excludeReservationId: res.id,
+                );
+                remainingForApproval = facility.maxCapacity - confirmedOthers;
+                cannotApproveCapacity = res.guestCount > remainingForApproval;
+              }
+
+              return Card(
+                margin: const EdgeInsets.only(bottom: 12),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          facilityName,
-                          style: textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      StatusChip(
-                        label: _statusLabel(res.status),
-                        color: _statusColor(res.status),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(Icons.schedule, size: 16),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '${DateFormatter.formatDate(res.startTime)} • ${_formatHourMinute(res.startTime)} - ${_formatHourMinute(res.endTime)}',
-                          style: textTheme.bodyMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      const Icon(Icons.groups_outlined, size: 16),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${res.guestCount} kişi'
-                        '${facility != null ? ' (Kapasite: ${facility.maxCapacity})' : ''}',
-                        style: textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
-                  if (isAdmin) ...[
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(Icons.person_outline, size: 16),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            '${requester?.fullName ?? 'Kullanıcı'}'
-                            '${apartment != null ? ' • Daire No: ${apartment.doorNumber}' : ''}',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              facilityName,
+                              style: textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (isAdmin && res.status == 'pending' && facility != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      cannotApproveCapacity
-                          ? 'Kapasite yetersiz: Onaylı $confirmedOthers/${facility.maxCapacity} kişi (Kalan: ${remainingForApproval < 0 ? 0 : remainingForApproval} kişi).'
-                          : 'Onaylı doluluk: $confirmedOthers/${facility.maxCapacity} kişi (Kalan: $remainingForApproval kişi).',
-                      style: textTheme.bodySmall?.copyWith(
-                        fontWeight: cannotApproveCapacity
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                        color: cannotApproveCapacity
-                            ? colorScheme.error
-                            : colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  if (res.adminNote != null && res.adminNote!.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Yönetici Notu: ${res.adminNote}',
-                      style: textTheme.bodySmall?.copyWith(
-                        fontStyle: FontStyle.italic,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  if ((isAdmin && res.status == 'pending') || canCancel) ...[
-                    const Divider(height: 20),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        if (isAdmin && res.status == 'pending') ...[
-                          OutlinedButton.icon(
-                            key: Key('reject_reservation_${res.id}'),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 40),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 14),
-                              foregroundColor: colorScheme.error,
-                              side: BorderSide(color: colorScheme.error),
-                            ),
-                            onPressed: isProcessing
-                                ? null
-                                : () => _rejectReservation(res),
-                            icon: const Icon(Icons.close, size: 18),
-                            label: const Text('Reddet'),
-                          ),
-                          FilledButton.icon(
-                            key: Key('approve_reservation_${res.id}'),
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 40),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 14),
-                            ),
-                            onPressed: (isProcessing || cannotApproveCapacity)
-                                ? null
-                                : () => _approveReservation(res),
-                            icon: isProcessing
-                                ? const SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.check, size: 18),
-                            label: const Text('Onayla'),
+                          const SizedBox(width: 8),
+                          StatusChip(
+                            label: _statusLabel(res.status),
+                            color: _statusColor(res.status),
                           ),
                         ],
-                        if (canCancel)
-                          TextButton.icon(
-                            key: Key('cancel_reservation_${res.id}'),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 40),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Icon(Icons.schedule, size: 16),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${DateFormatter.formatDate(res.startTime)} • ${_formatHourMinute(res.startTime)} - ${_formatHourMinute(res.endTime)}',
+                              style: textTheme.bodyMedium,
                             ),
-                            onPressed: isProcessing
-                                ? null
-                                : () => _cancelReservation(res),
-                            icon: const Icon(Icons.cancel_outlined, size: 18),
-                            label: const Text('İptal Et'),
                           ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(Icons.groups_outlined, size: 16),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${res.guestCount} kişi'
+                            '${facility != null ? ' (Kapasite: ${facility.maxCapacity})' : ''}',
+                            style: textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
+                      if (isAdmin) ...[
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            const Icon(Icons.person_outline, size: 16),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${requester?.fullName ?? 'Kullanıcı'}'
+                                '${apartment != null ? ' • Daire No: ${apartment.doorNumber}' : ''}',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          );
-        },
-      ),
+                      if (isAdmin &&
+                          res.status == 'pending' &&
+                          facility != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          cannotApproveCapacity
+                              ? 'Kapasite yetersiz: Onaylı $confirmedOthers/${facility.maxCapacity} kişi (Kalan: ${remainingForApproval < 0 ? 0 : remainingForApproval} kişi).'
+                              : 'Onaylı doluluk: $confirmedOthers/${facility.maxCapacity} kişi (Kalan: $remainingForApproval kişi).',
+                          style: textTheme.bodySmall?.copyWith(
+                            fontWeight: cannotApproveCapacity
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            color: cannotApproveCapacity
+                                ? colorScheme.error
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      if (res.adminNote != null &&
+                          res.adminNote!.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Yönetici Notu: ${res.adminNote}',
+                          style: textTheme.bodySmall?.copyWith(
+                            fontStyle: FontStyle.italic,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      if ((isAdmin && res.status == 'pending') ||
+                          canCancel) ...[
+                        const Divider(height: 20),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            if (isAdmin && res.status == 'pending') ...[
+                              OutlinedButton.icon(
+                                key: Key('reject_reservation_${res.id}'),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 40),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                  ),
+                                  foregroundColor: colorScheme.error,
+                                  side: BorderSide(color: colorScheme.error),
+                                ),
+                                onPressed: isProcessing
+                                    ? null
+                                    : () => _rejectReservation(res),
+                                icon: const Icon(Icons.close, size: 18),
+                                label: const Text('Reddet'),
+                              ),
+                              FilledButton.icon(
+                                key: Key('approve_reservation_${res.id}'),
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 40),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                  ),
+                                ),
+                                onPressed:
+                                    (isProcessing || cannotApproveCapacity)
+                                        ? null
+                                        : () => _approveReservation(res),
+                                icon: isProcessing
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.check, size: 18),
+                                label: const Text('Onayla'),
+                              ),
+                            ],
+                            if (canCancel)
+                              TextButton.icon(
+                                key: Key('cancel_reservation_${res.id}'),
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 40),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                ),
+                                onPressed: isProcessing
+                                    ? null
+                                    : () => _cancelReservation(res),
+                                icon: const Icon(
+                                  Icons.cancel_outlined,
+                                  size: 18,
+                                ),
+                                label: const Text('İptal Et'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -1404,13 +1490,16 @@ class _RejectReservationDialogState extends State<_RejectReservationDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Rezervasyonu Reddet'),
-      content: SingleChildScrollView(
-        child: TextField(
-          controller: _noteController,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Red nedeni (opsiyonel)',
-            hintText: 'Örn: Bakım çalışması nedeniyle kapalı.',
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppTheme.maxFormWidth),
+        child: SingleChildScrollView(
+          child: TextField(
+            controller: _noteController,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Red nedeni (opsiyonel)',
+              hintText: 'Örn: Bakım çalışması nedeniyle kapalı.',
+            ),
           ),
         ),
       ),

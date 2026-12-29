@@ -1,6 +1,7 @@
 // P-7.2 – StatCard tabanlı, etkileşimli, taşma korumalı ve rol bazlı özet panel (DashboardScreen)
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../models/announcement_model.dart';
 import '../../models/apartment_model.dart';
@@ -86,37 +87,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final user = authRepo.currentUser;
     if (user == null) return;
 
+    final hasSite = user.siteId.trim().isNotEmpty;
     final hasApartment =
-        user.apartmentId != null && user.apartmentId!.isNotEmpty;
-    final apartmentFilter = authRepo.isResident ? user.apartmentId : null;
-    final assignedFilter = authRepo.isStaff ? user.id : null;
+        user.apartmentId != null && user.apartmentId!.trim().isNotEmpty;
+    final apartmentFilter =
+        authRepo.isResident ? user.apartmentId?.trim() : null;
+    final assignedFilter =
+        (authRepo.isStaff || authRepo.isGuard) ? user.id : null;
 
     setState(() => _isRefreshing = true);
     try {
       await Future.wait([
-        if (user.siteId.isNotEmpty && (authRepo.isAdmin || authRepo.isGuard))
+        if (hasSite && (authRepo.isAdmin || authRepo.isGuard))
           appState.adminRepository.loadUsers(user.siteId),
-        if (user.siteId.isNotEmpty && authRepo.isResident)
-          appState.adminRepository.loadApartmentById(user.apartmentId ?? '')
-        else if (user.siteId.isNotEmpty)
+        if (hasSite && (authRepo.isAdmin || authRepo.isGuard))
+          appState.adminRepository.loadBlocks(user.siteId),
+        if (hasSite && authRepo.isResident && hasApartment)
+          appState.adminRepository.loadApartmentById(user.apartmentId!.trim())
+        else if (hasSite && !authRepo.isResident)
           appState.adminRepository.loadApartments(user.siteId),
-        if (user.siteId.isNotEmpty &&
+        if (hasSite &&
             (authRepo.isAdmin || (authRepo.isResident && hasApartment)))
           appState.financeRepository.loadAll(
             user.siteId,
             apartmentId: apartmentFilter,
           ),
-        if (user.siteId.isNotEmpty &&
+        if (hasSite &&
             (authRepo.isAdmin ||
                 authRepo.isStaff ||
+                authRepo.isGuard ||
                 (authRepo.isResident && hasApartment)))
           appState.maintenanceRepository.loadRequests(
             user.siteId,
             apartmentId: apartmentFilter,
             assignedTo: assignedFilter,
           ),
-        if (user.siteId.isNotEmpty)
-          appState.communityRepository.loadAll(user.siteId),
+        if (hasSite) appState.communityRepository.loadAll(user.siteId),
         appState.notificationRepository.loadNotifications(
           user.id,
           siteId: user.siteId,
@@ -125,7 +131,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ]);
     } catch (e) {
       if (mounted) {
-        showMessage(context, 'Veriler yenilenemedi: ${_formatError(e)}', isError: true);
+        showMessage(
+          context,
+          'Veriler yenilenemedi: ${_formatError(e)}',
+          isError: true,
+        );
       }
     } finally {
       if (mounted) setState(() => _isRefreshing = false);
@@ -179,6 +189,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
@@ -228,21 +239,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildGrid(BuildContext context, List<Widget> children) {
-    final width = MediaQuery.sizeOf(context).width;
-    final crossAxisCount = width >= 720 ? 3 : 2;
     final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final tileExtent = (152 * textScale).clamp(148.0, 224.0);
+    final tileExtent = (156 * textScale).clamp(150.0, 232.0);
 
-    return GridView(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        mainAxisExtent: tileExtent,
-      ),
-      children: children,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        final int crossAxisCount;
+        if (maxWidth < 300) {
+          crossAxisCount = 1;
+        } else if (children.length == 2) {
+          crossAxisCount = 2;
+        } else if (children.length == 4) {
+          crossAxisCount = maxWidth >= 880 ? 4 : 2;
+        } else {
+          crossAxisCount = maxWidth >= 640 ? 3 : 2;
+        }
+
+        return GridView(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            mainAxisExtent: tileExtent,
+          ),
+          children: children,
+        );
+      },
     );
   }
 
@@ -270,7 +295,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Material(
               type: MaterialType.transparency,
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
                 onTap: onTap,
               ),
             ),
@@ -301,7 +326,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       padding: const EdgeInsets.only(top: 16),
       child: Card(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(color: color.withValues(alpha: 0.45)),
         ),
         child: ListTile(
@@ -346,12 +371,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
 
     final trimmedName = user.fullName.trim();
-    final firstName =
-        trimmedName.isEmpty ? 'Kullanıcı' : trimmedName.split(RegExp(r'\s+')).first;
+    final firstName = trimmedName.isEmpty
+        ? 'Kullanıcı'
+        : trimmedName.split(RegExp(r'\s+')).first;
     final pendingUsersCount = appState.adminRepository.users
         .where((u) => !u.isApproved)
         .length;
     final unreadCount = appState.notificationRepository.unreadCount;
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >= AppTheme.desktopBreakpoint;
 
     return Scaffold(
       appBar: AppBar(
@@ -422,15 +450,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
         onRefresh: _refreshData,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (authRepo.isAdmin) _buildAdminDashboard(context),
-              if (authRepo.isResident) _buildResidentDashboard(context),
-              if (authRepo.isStaff) _buildStaffDashboard(context),
-              if (authRepo.isGuard) _buildGuardDashboard(context),
-            ],
+          padding: EdgeInsets.symmetric(
+            horizontal: isDesktop ? 24 : 16,
+            vertical: isDesktop ? 20 : 16,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: AppTheme.maxContentWidth,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (authRepo.isAdmin) _buildAdminDashboard(context),
+                  if (authRepo.isResident) _buildResidentDashboard(context),
+                  if (authRepo.isStaff) _buildStaffDashboard(context),
+                  if (authRepo.isGuard) _buildGuardDashboard(context),
+                ],
+              ),
+            ),
           ),
         ),
       ),

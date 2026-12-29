@@ -1,6 +1,7 @@
 // P-6.3 – Üyelik türü (Sakin / Teknik Personel / Güvenlik / Kurulum Kodu ile Yönetici) kayıt ekranı
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/validators.dart';
 import '../../models/block_model.dart';
 import '../../models/site_model.dart';
@@ -290,11 +291,340 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
+  Widget _buildRegisterForm({
+    required BuildContext context,
+    required List<SiteModel> sites,
+    required String? effectiveSiteId,
+    required List<BlockModel> blocks,
+    required String? effectiveBlockId,
+    required bool isSubmitBlocked,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Form(
+      key: _formKey,
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownButtonFormField<String>(
+              key: const Key('registerRoleDropdown'),
+              isExpanded: true,
+              initialValue: _selectedRoleId,
+              decoration: const InputDecoration(
+                labelText: 'Üyelik Türü',
+                prefixIcon: Icon(Icons.badge_outlined),
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'resident',
+                  child: Text(
+                    'Daire Sakini',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                DropdownMenuItem(
+                  value: 'staff',
+                  child: Text(
+                    'Teknik Personel',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                DropdownMenuItem(
+                  value: 'guard',
+                  child: Text(
+                    'Güvenlik Görevlisi',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                DropdownMenuItem(
+                  value: 'admin_invite',
+                  child: Text(
+                    'Site Yöneticisi (Kurulum Kodu)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+              onChanged: _isSubmitting ? null : _onRoleChanged,
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    _isInviteRegistration
+                        ? Icons.vpn_key_outlined
+                        : Icons.info_outline,
+                    size: 18,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _isInviteRegistration
+                          ? 'Platform yöneticisinin verdiği tek kullanımlık kurulum kodu ile hesabınız doğrudan Site Yöneticisi olarak onaylanır.'
+                          : _requiresApartmentInfo
+                              ? 'Kaydınız site yöneticisinin onayı ve daire ataması sonrasında aktif olur.'
+                              : 'Personel ve güvenlik hesapları daire bilgisi gerektirmez; yönetici onayı sonrasında ilgili panel açılır.',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            TextFormField(
+              key: const Key('registerFullNameField'),
+              controller: _fullNameController,
+              enabled: !_isSubmitting,
+              autofillHints: const [AutofillHints.name],
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              validator: (v) => Validators.requiredText(v, 'Ad Soyad'),
+              decoration: const InputDecoration(
+                labelText: 'Ad Soyad',
+                prefixIcon: Icon(Icons.person_outline),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('registerEmailField'),
+              controller: _emailController,
+              enabled: !_isSubmitting,
+              autocorrect: false,
+              enableSuggestions: false,
+              autofillHints: const [AutofillHints.email],
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              validator: Validators.email,
+              decoration: const InputDecoration(
+                labelText: 'E-posta',
+                prefixIcon: Icon(Icons.email_outlined),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('registerPhoneField'),
+              controller: _phoneController,
+              enabled: !_isSubmitting,
+              autofillHints: const [AutofillHints.telephoneNumber],
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.next,
+              validator: Validators.phone,
+              decoration: const InputDecoration(
+                labelText: 'Telefon (05xx...)',
+                prefixIcon: Icon(Icons.phone_outlined),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('registerPasswordField'),
+              controller: _passwordController,
+              enabled: !_isSubmitting,
+              autofillHints: const [AutofillHints.newPassword],
+              obscureText: _obscurePassword,
+              textInputAction:
+                  (_requiresApartmentInfo || _isInviteRegistration)
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+              onFieldSubmitted: (_) =>
+                  (!_requiresApartmentInfo &&
+                          !_isInviteRegistration &&
+                          !isSubmitBlocked)
+                      ? _submit()
+                      : null,
+              validator: Validators.password,
+              decoration: InputDecoration(
+                labelText: 'Şifre',
+                prefixIcon: const Icon(Icons.lock_outline),
+                suffixIcon: IconButton(
+                  tooltip:
+                      _obscurePassword ? 'Şifreyi göster' : 'Şifreyi gizle',
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () {
+                    setState(() => _obscurePassword = !_obscurePassword);
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (_isInviteRegistration)
+              TextFormField(
+                key: const Key('registerInviteCodeField'),
+                controller: _inviteCodeController,
+                enabled: !_isSubmitting,
+                autocorrect: false,
+                enableSuggestions: false,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => isSubmitBlocked ? null : _submit(),
+                validator: (v) {
+                  final code = v?.trim() ?? '';
+                  if (code.isEmpty) {
+                    return 'Kurulum kodu zorunludur.';
+                  }
+                  if (!_inviteCodeRegex.hasMatch(code)) {
+                    return 'Kurulum kodu 16-64 karakter (harf, rakam, - veya _) olmalıdır.';
+                  }
+                  return null;
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Kurulum Kodu (KN-XXXX-XXXX-XXXX-XXXX)',
+                  prefixIcon: Icon(Icons.vpn_key_outlined),
+                  helperText:
+                      'Kod tek kullanımlıktır ve siteyi otomatik seçer.',
+                ),
+              )
+            else ...[
+              DropdownButtonFormField<String>(
+                key: const Key('registerSiteDropdown'),
+                isExpanded: true,
+                initialValue: effectiveSiteId,
+                decoration: const InputDecoration(
+                  labelText: 'Site Seçiniz',
+                  prefixIcon: Icon(Icons.location_city_outlined),
+                ),
+                items: sites
+                    .map(
+                      (s) => DropdownMenuItem(
+                        value: s.id,
+                        child: Text(s.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _isSubmitting ? null : _onSiteChanged,
+                validator: (v) =>
+                    v == null ? 'Site seçimi zorunludur.' : null,
+              ),
+              if (_requiresApartmentInfo) ...[
+                if (_isLoadingBlocks) ...[
+                  const SizedBox(height: 16),
+                  const LinearProgressIndicator(),
+                ] else if (_blocksError != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'Bloklar yüklenemedi: $_blocksError',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: colorScheme.error,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: effectiveSiteId == null
+                          ? null
+                          : () => _loadBlocks(effectiveSiteId),
+                      icon: const Icon(Icons.refresh, size: 18),
+                      label: const Text('Tekrar Dene'),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                KeyedSubtree(
+                  key: ValueKey('block_field_$effectiveSiteId'),
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('registerBlockDropdown'),
+                    isExpanded: true,
+                    initialValue: effectiveBlockId,
+                    decoration: InputDecoration(
+                      labelText: 'Blok Seçiniz',
+                      prefixIcon: const Icon(Icons.domain_outlined),
+                      helperText: effectiveSiteId != null &&
+                              !_isLoadingBlocks &&
+                              _blocksError == null &&
+                              blocks.isEmpty
+                          ? 'Bu sitede tanımlı blok bulunamadı; daire numaranızı yazabilirsiniz.'
+                          : null,
+                    ),
+                    items: blocks
+                        .map(
+                          (b) => DropdownMenuItem(
+                            value: b.id,
+                            child: Text(
+                              b.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: _isSubmitting ||
+                            effectiveSiteId == null ||
+                            _isLoadingBlocks ||
+                            blocks.isEmpty
+                        ? null
+                        : (v) => setState(() => _selectedBlockId = v),
+                    validator: (v) => _requiresApartmentInfo &&
+                            blocks.isNotEmpty &&
+                            v == null
+                        ? 'Blok seçimi zorunludur.'
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  key: const Key('registerDoorNumberField'),
+                  controller: _doorNumberController,
+                  enabled: !_isSubmitting,
+                  maxLength: 20,
+                  textInputAction: TextInputAction.done,
+                  onFieldSubmitted: (_) => isSubmitBlocked ? null : _submit(),
+                  validator: (v) => _requiresApartmentInfo
+                      ? Validators.requiredText(v, 'Daire No')
+                      : null,
+                  decoration: const InputDecoration(
+                    labelText: 'Daire No (Örn. 12)',
+                    prefixIcon: Icon(Icons.door_front_door_outlined),
+                    helperText:
+                        'Başvurunuza kaydedilir; blok/daire çakışması onay sırasında kontrol edilir.',
+                  ),
+                ),
+              ],
+            ],
+            const SizedBox(height: 24),
+            FilledButton(
+              key: const Key('registerButton'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+              onPressed: isSubmitBlocked ? null : _submit,
+              child: _isSubmitting
+                  ? const SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(
+                      _isInviteRegistration
+                          ? 'Yönetici Kaydını Tamamla'
+                          : 'Kayıt Ol',
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final adminRepo = AppScope.of(context).adminRepository;
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >= AppTheme.desktopBreakpoint;
 
     final List<SiteModel> sites = adminRepo.sites
         .where((s) => s.isAccessible)
@@ -327,371 +657,77 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ? ErrorView(message: _locationError!, onRetry: _loadSites)
                 : showEmptySites
                     ? Center(
-                        child: Padding(
+                        child: SingleChildScrollView(
                           padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.location_city_outlined,
-                                size: 48,
-                                color: colorScheme.outline,
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Kayıt olunabilecek aktif ve lisansı geçerli bir site bulunamadı.',
-                                style: textTheme.titleMedium,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 16),
-                              OutlinedButton.icon(
-                                onPressed: _loadSites,
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Tekrar Dene'),
-                              ),
-                              const SizedBox(height: 12),
-                              FilledButton.icon(
-                                onPressed: () => _onRoleChanged('admin_invite'),
-                                icon: const Icon(Icons.vpn_key_outlined),
-                                label: const Text(
-                                  'Kurulum Kodu ile Yönetici Kaydı',
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: AppTheme.maxFormWidth,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.location_city_outlined,
+                                  size: 48,
+                                  color: colorScheme.outline,
                                 ),
-                              ),
-                            ],
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Kayıt olunabilecek aktif ve lisansı geçerli bir site bulunamadı.',
+                                  style: textTheme.titleMedium,
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 16),
+                                OutlinedButton.icon(
+                                  onPressed: _loadSites,
+                                  icon: const Icon(Icons.refresh),
+                                  label: const Text('Tekrar Dene'),
+                                ),
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  onPressed: () =>
+                                      _onRoleChanged('admin_invite'),
+                                  icon: const Icon(Icons.vpn_key_outlined),
+                                  label: const Text(
+                                    'Kurulum Kodu ile Yönetici Kaydı',
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       )
                     : SingleChildScrollView(
-                        padding: const EdgeInsets.all(24),
-                        child: Form(
-                          key: _formKey,
-                          child: AutofillGroup(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                DropdownButtonFormField<String>(
-                                  key: const Key('registerRoleDropdown'),
-                                  initialValue: _selectedRoleId,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Üyelik Türü',
-                                    prefixIcon: Icon(Icons.badge_outlined),
-                                  ),
-                                  items: const [
-                                    DropdownMenuItem(
-                                      value: 'resident',
-                                      child: Text('Daire Sakini'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'staff',
-                                      child: Text('Teknik Personel'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'guard',
-                                      child: Text('Güvenlik Görevlisi'),
-                                    ),
-                                    DropdownMenuItem(
-                                      value: 'admin_invite',
-                                      child:
-                                          Text('Site Yöneticisi (Kurulum Kodu)'),
-                                    ),
-                                  ],
-                                  onChanged:
-                                      _isSubmitting ? null : _onRoleChanged,
-                                ),
-                                const SizedBox(height: 10),
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: colorScheme.surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Icon(
-                                        _isInviteRegistration
-                                            ? Icons.vpn_key_outlined
-                                            : Icons.info_outline,
-                                        size: 18,
-                                        color: colorScheme.primary,
+                        padding: EdgeInsets.all(isDesktop ? 32 : 24),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: isDesktop
+                                  ? AppTheme.maxFormWidth + 56
+                                  : AppTheme.maxFormWidth,
+                            ),
+                            child: isDesktop
+                                ? Card(
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(28),
+                                      child: _buildRegisterForm(
+                                        context: context,
+                                        sites: sites,
+                                        effectiveSiteId: effectiveSiteId,
+                                        blocks: blocks,
+                                        effectiveBlockId: effectiveBlockId,
+                                        isSubmitBlocked: isSubmitBlocked,
                                       ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          _isInviteRegistration
-                                              ? 'Platform yöneticisinin verdiği tek kullanımlık kurulum kodu ile hesabınız doğrudan Site Yöneticisi olarak onaylanır.'
-                                              : _requiresApartmentInfo
-                                                  ? 'Kaydınız site yöneticisinin onayı ve daire ataması sonrasında aktif olur.'
-                                                  : 'Personel ve güvenlik hesapları daire bilgisi gerektirmez; yönetici onayı sonrasında ilgili panel açılır.',
-                                          style: textTheme.bodySmall?.copyWith(
-                                            color: colorScheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 20),
-                                TextFormField(
-                                  key: const Key('registerFullNameField'),
-                                  controller: _fullNameController,
-                                  enabled: !_isSubmitting,
-                                  autofillHints: const [AutofillHints.name],
-                                  textCapitalization: TextCapitalization.words,
-                                  textInputAction: TextInputAction.next,
-                                  validator: (v) =>
-                                      Validators.requiredText(v, 'Ad Soyad'),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Ad Soyad',
-                                    prefixIcon: Icon(Icons.person_outline),
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                TextFormField(
-                                  key: const Key('registerEmailField'),
-                                  controller: _emailController,
-                                  enabled: !_isSubmitting,
-                                  autocorrect: false,
-                                  enableSuggestions: false,
-                                  autofillHints: const [AutofillHints.email],
-                                  keyboardType: TextInputType.emailAddress,
-                                  textInputAction: TextInputAction.next,
-                                  validator: Validators.email,
-                                  decoration: const InputDecoration(
-                                    labelText: 'E-posta',
-                                    prefixIcon: Icon(Icons.email_outlined),
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                TextFormField(
-                                  key: const Key('registerPhoneField'),
-                                  controller: _phoneController,
-                                  enabled: !_isSubmitting,
-                                  autofillHints: const [
-                                    AutofillHints.telephoneNumber,
-                                  ],
-                                  keyboardType: TextInputType.phone,
-                                  textInputAction: TextInputAction.next,
-                                  validator: Validators.phone,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Telefon (05xx...)',
-                                    prefixIcon: Icon(Icons.phone_outlined),
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                TextFormField(
-                                  key: const Key('registerPasswordField'),
-                                  controller: _passwordController,
-                                  enabled: !_isSubmitting,
-                                  autofillHints: const [
-                                    AutofillHints.newPassword,
-                                  ],
-                                  obscureText: _obscurePassword,
-                                  textInputAction: (_requiresApartmentInfo ||
-                                          _isInviteRegistration)
-                                      ? TextInputAction.next
-                                      : TextInputAction.done,
-                                  onFieldSubmitted: (_) =>
-                                      (!_requiresApartmentInfo &&
-                                              !_isInviteRegistration &&
-                                              !isSubmitBlocked)
-                                          ? _submit()
-                                          : null,
-                                  validator: Validators.password,
-                                  decoration: InputDecoration(
-                                    labelText: 'Şifre',
-                                    prefixIcon: const Icon(Icons.lock_outline),
-                                    suffixIcon: IconButton(
-                                      tooltip: _obscurePassword
-                                          ? 'Şifreyi göster'
-                                          : 'Şifreyi gizle',
-                                      icon: Icon(
-                                        _obscurePassword
-                                            ? Icons.visibility_outlined
-                                            : Icons.visibility_off_outlined,
-                                      ),
-                                      onPressed: () {
-                                        setState(
-                                          () => _obscurePassword =
-                                              !_obscurePassword,
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 20),
-                                if (_isInviteRegistration)
-                                  TextFormField(
-                                    key: const Key('registerInviteCodeField'),
-                                    controller: _inviteCodeController,
-                                    enabled: !_isSubmitting,
-                                    autocorrect: false,
-                                    enableSuggestions: false,
-                                    textCapitalization:
-                                        TextCapitalization.characters,
-                                    textInputAction: TextInputAction.done,
-                                    onFieldSubmitted: (_) =>
-                                        isSubmitBlocked ? null : _submit(),
-                                    validator: (v) {
-                                      final code = v?.trim() ?? '';
-                                      if (code.isEmpty) {
-                                        return 'Kurulum kodu zorunludur.';
-                                      }
-                                      if (!_inviteCodeRegex.hasMatch(code)) {
-                                        return 'Kurulum kodu 16-64 karakter (harf, rakam, - veya _) olmalıdır.';
-                                      }
-                                      return null;
-                                    },
-                                    decoration: const InputDecoration(
-                                      labelText:
-                                          'Kurulum Kodu (KN-XXXX-XXXX-XXXX-XXXX)',
-                                      prefixIcon: Icon(Icons.vpn_key_outlined),
-                                      helperText:
-                                          'Kod tek kullanımlıktır ve siteyi otomatik seçer.',
                                     ),
                                   )
-                                else ...[
-                                  DropdownButtonFormField<String>(
-                                    key: const Key('registerSiteDropdown'),
-                                    initialValue: effectiveSiteId,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Site Seçiniz',
-                                      prefixIcon:
-                                          Icon(Icons.location_city_outlined),
-                                    ),
-                                    items: sites
-                                        .map(
-                                          (s) => DropdownMenuItem(
-                                            value: s.id,
-                                            child: Text(s.name),
-                                          ),
-                                        )
-                                        .toList(),
-                                    onChanged:
-                                        _isSubmitting ? null : _onSiteChanged,
-                                    validator: (v) => v == null
-                                        ? 'Site seçimi zorunludur.'
-                                        : null,
+                                : _buildRegisterForm(
+                                    context: context,
+                                    sites: sites,
+                                    effectiveSiteId: effectiveSiteId,
+                                    blocks: blocks,
+                                    effectiveBlockId: effectiveBlockId,
+                                    isSubmitBlocked: isSubmitBlocked,
                                   ),
-                                  if (_requiresApartmentInfo) ...[
-                                    if (_isLoadingBlocks) ...[
-                                      const SizedBox(height: 16),
-                                      const LinearProgressIndicator(),
-                                    ] else if (_blocksError != null) ...[
-                                      const SizedBox(height: 12),
-                                      Text(
-                                        'Bloklar yüklenemedi: $_blocksError',
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: colorScheme.error,
-                                        ),
-                                      ),
-                                      Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: TextButton.icon(
-                                          onPressed: effectiveSiteId == null
-                                              ? null
-                                              : () =>
-                                                  _loadBlocks(effectiveSiteId),
-                                          icon: const Icon(
-                                            Icons.refresh,
-                                            size: 18,
-                                          ),
-                                          label: const Text('Tekrar Dene'),
-                                        ),
-                                      ),
-                                    ],
-                                    const SizedBox(height: 16),
-                                    KeyedSubtree(
-                                      key: ValueKey(
-                                        'block_field_$effectiveSiteId',
-                                      ),
-                                      child: DropdownButtonFormField<String>(
-                                        key: const Key('registerBlockDropdown'),
-                                        initialValue: effectiveBlockId,
-                                        decoration: InputDecoration(
-                                          labelText: 'Blok Seçiniz',
-                                          prefixIcon: const Icon(
-                                            Icons.domain_outlined,
-                                          ),
-                                          helperText: effectiveSiteId != null &&
-                                                  !_isLoadingBlocks &&
-                                                  _blocksError == null &&
-                                                  blocks.isEmpty
-                                              ? 'Bu sitede tanımlı blok bulunamadı; daire numaranızı yazabilirsiniz.'
-                                              : null,
-                                        ),
-                                        items: blocks
-                                            .map(
-                                              (b) => DropdownMenuItem(
-                                                value: b.id,
-                                                child: Text(b.name),
-                                              ),
-                                            )
-                                            .toList(),
-                                        onChanged: _isSubmitting ||
-                                                effectiveSiteId == null ||
-                                                _isLoadingBlocks ||
-                                                blocks.isEmpty
-                                            ? null
-                                            : (v) => setState(
-                                                  () => _selectedBlockId = v,
-                                                ),
-                                        validator: (v) =>
-                                            _requiresApartmentInfo &&
-                                                    blocks.isNotEmpty &&
-                                                    v == null
-                                                ? 'Blok seçimi zorunludur.'
-                                                : null,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 16),
-                                    TextFormField(
-                                      key: const Key('registerDoorNumberField'),
-                                      controller: _doorNumberController,
-                                      enabled: !_isSubmitting,
-                                      maxLength: 20,
-                                      textInputAction: TextInputAction.done,
-                                      onFieldSubmitted: (_) => isSubmitBlocked
-                                          ? null
-                                          : _submit(),
-                                      validator: (v) => _requiresApartmentInfo
-                                          ? Validators.requiredText(
-                                              v,
-                                              'Daire No',
-                                            )
-                                          : null,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Daire No (Örn. 12)',
-                                        prefixIcon: Icon(
-                                          Icons.door_front_door_outlined,
-                                        ),
-                                        helperText:
-                                            'Başvurunuza kaydedilir; blok/daire çakışması onay sırasında kontrol edilir.',
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                                const SizedBox(height: 24),
-                                FilledButton(
-                                  key: const Key('registerButton'),
-                                  onPressed: isSubmitBlocked ? null : _submit,
-                                  child: _isSubmitting
-                                      ? const SizedBox(
-                                          height: 20,
-                                          width: 20,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : Text(
-                                          _isInviteRegistration
-                                              ? 'Yönetici Kaydını Tamamla'
-                                              : 'Kayıt Ol',
-                                        ),
-                                ),
-                              ],
-                            ),
                           ),
                         ),
                       ),
