@@ -14,6 +14,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
 import '../../widgets/status_chip.dart';
+import 'extra_charges_screen.dart';
 import 'finance_report_screen.dart';
 import 'payment_submit_screen.dart';
 
@@ -265,6 +266,16 @@ class _DuesListScreenState extends State<DuesListScreen> {
               ),
             ),
           ),
+          IconButton(
+            key: const Key('open_extra_charges_button'),
+            tooltip: 'Ek Ödemeler / Arıza İstemleri',
+            icon: const Icon(Icons.receipt_long_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ExtraChargesScreen(),
+              ),
+            ),
+          ),
           if (isAdmin)
             IconButton(
               tooltip: 'Ödeme Onayları',
@@ -491,6 +502,7 @@ class _DuesListScreenState extends State<DuesListScreen> {
     if (!hasApartment) return const SizedBox.shrink();
 
     final totalDebt = financeRepo.remainingDebtForApartment(apartmentId!);
+    final extraDebt = financeRepo.extraDebtForApartment(apartmentId);
     final overdueCount = sortedDues.where((d) {
       final remaining = financeRepo.remainingForDues(d, apartmentId);
       final status = financeRepo.duesStatus(d, apartmentId);
@@ -523,7 +535,7 @@ class _DuesListScreenState extends State<DuesListScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Toplam Kalan Borcunuz',
+                    'Kalan Aidat Borcunuz',
                     style: textTheme.labelSmall?.copyWith(
                       color: foregroundColor,
                     ),
@@ -535,6 +547,16 @@ class _DuesListScreenState extends State<DuesListScreen> {
                       color: foregroundColor,
                     ),
                   ),
+                  if (extraDebt > _amountEpsilon) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Ek Ödeme / Arıza: ${DateFormatter.formatCurrency(extraDebt)}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: foregroundColor,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ],
               ),
               if (overdueCount > 0)

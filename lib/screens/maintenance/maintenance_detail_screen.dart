@@ -12,6 +12,7 @@ import '../../widgets/confirm_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_view.dart';
 import '../../widgets/status_chip.dart';
+import '../finance/extra_charges_screen.dart';
 
 class MaintenanceDetailScreen extends StatefulWidget {
   final MaintenanceRequestModel request;
@@ -324,24 +325,45 @@ class _MaintenanceDetailScreenState extends State<MaintenanceDetailScreen> {
           label: const Text('Durum Güncelle'),
         );
 
+        final extraChargeButton = OutlinedButton.icon(
+          key: const Key('request_extra_charge_button'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ExtraChargesScreen(
+                initialMaintenanceRequest: request,
+                openCreateOnStart: true,
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.request_quote_outlined),
+          label: const Text('Ödeme İste (Arıza / Ek Bedel)'),
+        );
+
         if (!isAdmin) return statusButton;
 
-        if (constraints.maxWidth < 340) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              assignButton,
-              const SizedBox(height: 8),
-              statusButton,
-            ],
-          );
-        }
+        final mainActions = constraints.maxWidth < 340
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  assignButton,
+                  const SizedBox(height: 8),
+                  statusButton,
+                ],
+              )
+            : Row(
+                children: [
+                  Expanded(child: assignButton),
+                  const SizedBox(width: 8),
+                  Expanded(child: statusButton),
+                ],
+              );
 
-        return Row(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: assignButton),
-            const SizedBox(width: 8),
-            Expanded(child: statusButton),
+            mainActions,
+            const SizedBox(height: 8),
+            extraChargeButton,
           ],
         );
       },

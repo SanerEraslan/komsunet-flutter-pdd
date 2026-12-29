@@ -8,6 +8,7 @@ import '../../core/utils/date_formatter.dart';
 import '../../core/utils/validators.dart';
 import '../../models/apartment_model.dart';
 import '../../models/dues_definition_model.dart';
+import '../../models/extra_charge_model.dart';
 import '../../models/payment_model.dart';
 import '../../models/user_model.dart';
 import '../../providers/app_scope.dart';
@@ -415,6 +416,16 @@ class _PaymentSubmitScreenState extends State<PaymentSubmitScreen> {
     return null;
   }
 
+  ExtraChargeModel? _findExtraCharge(
+    List<ExtraChargeModel> list,
+    String chargeId,
+  ) {
+    for (final c in list) {
+      if (c.id == chargeId) return c;
+    }
+    return null;
+  }
+
   DuesDefinitionModel? _findDues(
     List<DuesDefinitionModel> duesList,
     String duesId,
@@ -523,6 +534,7 @@ class _PaymentSubmitScreenState extends State<PaymentSubmitScreen> {
     final users = appState.adminRepository.users;
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
+    final extraChargesList = AppScope.of(context).financeRepository.extraCharges;
 
     return RefreshIndicator(
       onRefresh: _reloadAdminData,
@@ -534,6 +546,7 @@ class _PaymentSubmitScreenState extends State<PaymentSubmitScreen> {
           final payment = list[index];
           final apartment = _findApartment(apartments, payment.apartmentId);
           final dues = _findDues(duesList, payment.duesId);
+          final extraCharge = payment.isExtraCharge && payment.extraChargeId != null ? _findExtraCharge(extraChargesList, payment.extraChargeId!) : null;
           final payer = _findUser(users, payment.userId);
           final isReviewing = _reviewingPaymentIds.contains(payment.id);
           final hasReceipt =
@@ -582,7 +595,19 @@ class _PaymentSubmitScreenState extends State<PaymentSubmitScreen> {
                     ),
                   ],
                   const SizedBox(height: 8),
-                  if (dues != null) Text('Aidat: ${dues.title}'),
+                  if (payment.isExtraCharge) ...[
+                    const StatusChip(
+                      label: 'Ek Ödeme / Arıza',
+                      color: Colors.deepPurple,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      extraCharge != null
+                          ? 'Ek Ödeme: ${extraCharge.title} (${extraCharge.categoryDisplayName})'
+                          : 'Ek Ödeme İstemi',
+                    ),
+                  ] else if (dues != null)
+                    Text('Aidat: ${dues.title}'),
                   Text(
                     apartment != null
                         ? 'Daire: No ${apartment.doorNumber} • Kat ${apartment.floor}'
