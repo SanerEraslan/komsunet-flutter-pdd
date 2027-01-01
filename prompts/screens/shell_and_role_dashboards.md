@@ -1,2 +1,3 @@
-# Kabuk ve Rol Panelleri (24 Ekran)
-- 5 rol paneli, ortak _buildGrid, _showAnnouncementSheet ve _buildHighlightedAnnouncement.
+# Prompt: Kabuk ve 5 Rol Paneli (24 Ekran)
+
+- Material 3, 8px grid, home_shell.dart, dashboard_screen.dart, _buildGrid, _showAnnouncementSheet, _buildHighlightedAnnouncement, RenderFlex overflow yok.

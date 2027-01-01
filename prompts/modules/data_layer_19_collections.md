@@ -1,16 +1,5 @@
-# Prompt: Veri Katmani (19 Koleksiyon ve 20 Model)
+# Prompt: Veri Katmani (19 Koleksiyon)
 
-## Rol
-Flutter ve Cloud Firestore veri modelleme/repository mimari.
-
-## Kapsam
-- 19 Firestore koleksiyonu (extra_charges dahil) ve 20 Dart model sinifi
-- Repository/state katmaninda fromMap/toMap, iliskisel anahtarlar ve stream senkronu
-
-## Kurallar
-- Eksik veya null alanlarda varsayilan deger ve tip guvenligi sagla
-- Koleksiyon isimlerini ve referans ID alanlarini tek bir sabit/sozlesme noktasinda topla
-
-## Kabul Kriterleri
-- Model serilestirme/deserilestirme birim testleri hatasiz gecmeli
-- Daire, kullanici ve extra_charges baglantilarinda yetim kayit olusmamali
+- 20 model dosyasi + 5 repository + storage_service.dart + finance_calculator.dart.
+- Koleksiyonlar: sites, blocks, apartments, users, admin_invites, audit_logs, platform_announcements, dues_definitions, expenses, extra_charges, payments, maintenance_requests, maintenance_logs, announcements, polls, poll_votes, facilities, reservations, notifications.
+- Eksik/bozuk dokumanda null-safe fallback.
