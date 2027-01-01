@@ -1,4 +1,11 @@
-# Prompt: Ariza ve Bakim Modulu
+# Prompt: Ariza, Bakim ve MaintenanceStaffUpdateScreen
 
-- maintenance_requests, maintenance_logs, maintenance_list_screen.dart, maintenance_form_screen.dart, maintenance_detail_screen.dart, MaintenanceStaffUpdateScreen.
-- Durum guncellemesinde kronolojik log ve yuksek oncelikli/atanan is sayaclari senkronize olur.
+## Rol
+Durum makinesi odakli Flutter/Firestore muhendisi.
+
+## Kapsam
+maintenance_requests, maintenance_logs, maintenance_list_screen.dart, maintenance_form_screen.dart, maintenance_detail_screen.dart, MaintenanceStaffUpdateScreen.
+
+## Kurallar
+- Gecersiz durum gecisleri engellenir; guncelleme kronolojik maintenance_logs kaydi uretir.
+- Yuksek oncelikli ve atanan is sayaclari anlik guncellenir.

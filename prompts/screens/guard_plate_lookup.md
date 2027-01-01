@@ -1,3 +1,8 @@
-# Prompt: Guvenlik ve Kismi Plaka Arama
+# Prompt: Guvenlik Paneli ve Kismi Plaka Arama
 
-- Normalize plaka, norm.contains(_lastPlateQuery), aktif onayli sakin telefonu + blok/daire, temizle butonu ve bos giriste sifirlama.
+## Rol
+Guvenlik operasyonlari odakli Flutter muhendisi.
+
+## Kurallar
+- Plakayi normalize et; tam ve kismi eslesmede (norm.contains(_lastPlateQuery)) blok/daire ve aktif onayli sakin telefonunu goster.
+- Temizle butonu ve bos giriste _lastPlateQuery ile sonuclari sifirla; onaysiz/pasif telefon sizmaz.
