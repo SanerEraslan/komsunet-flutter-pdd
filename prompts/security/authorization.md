@@ -1,2 +1,3 @@
-# Yetkilendirme (RBAC) 
-Sakin, Admin, Teknik/Elektrik ve Guvenlik yetki ve Firestore kurallari.
+# Yetkilendirme ve Firestore Kurallari
+- Roller: Sakin, Admin, Teknik/Elektrik Personeli, Guvenlik.
+- Istemci ekran/buton gizlemenin yaninda backend/Firestore kurallariyla CRUD sinirlamasi.
